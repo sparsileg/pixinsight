@@ -9,7 +9,6 @@
 #   PI_DARKFLAT_LIBRARY  dark-flat masters        (default $PI_LIBRARY_ROOT/DarkFlatsLibrary)
 #   PI_WBPP_ICONS        process icon file with the CosmeticCorrection icon, for pi-wbpp.sh and
 #                        pi-subframes.sh (default: the repository's pjsr/cosmetic-correction.xpsm)
-#   PI_EQUIPMENT         telescope/camera table   (default: "equipment" beside the config file)
 #   PI_SITE_MIDNIGHT     site local midnight, UTC hour (default: from the frames' SITELONG)
 #   PI_WORK_DIR          pi-subframes.sh work folder (default: the session's results/.sfs-work)
 # Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pixinsight-scripts/config,
@@ -21,14 +20,13 @@ PIS_CONFIG=${PIS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pixinsight-scripts/co
 
 pis_load_config() {
   local v vars=(PI_EXE PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY
-                PI_WBPP_ICONS PI_EQUIPMENT PI_SITE_MIDNIGHT PI_WORK_DIR)
+                PI_WBPP_ICONS PI_SITE_MIDNIGHT PI_WORK_DIR)
   local -A env_set=()
   for v in "${vars[@]}"; do [[ -n ${!v+x} ]] && env_set[$v]=${!v}; done
   # shellcheck source=/dev/null
   [[ -f $PIS_CONFIG ]] && source "$PIS_CONFIG"
   for v in "${!env_set[@]}"; do printf -v "$v" '%s' "${env_set[$v]}"; done
   PI_EXE=${PI_EXE:-/opt/PixInsight/bin/PixInsight.sh}
-  PI_EQUIPMENT=${PI_EQUIPMENT:-$(dirname "$PIS_CONFIG")/equipment}
   PI_WBPP_ICONS=${PI_WBPP_ICONS:-$PIS_ROOT/pjsr/cosmetic-correction.xpsm}
   if [[ -n ${PI_LIBRARY_ROOT:-} ]]; then
     PI_BIAS_LIBRARY=${PI_BIAS_LIBRARY:-$PI_LIBRARY_ROOT/BiasLibrary}

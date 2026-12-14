@@ -123,6 +123,8 @@ function removeFiles(paths) {
 
 // Calibrate a batch of frames into CFG.workDir. Returns { original: calibrated path } of
 // the frames that came through all three steps; the intermediate files are deleted.
+var calibrationErrors = [];
+
 function calibrate(files) {
    var dir = CFG.workDir;
    function outputs(inputs, postfix) {
@@ -160,8 +162,16 @@ function calibrate(files) {
    IC.outputSampleFormat = ImageCalibration.f32;
    IC.overwriteExistingFiles = true;
    IC.onError = ImageCalibration.Continue;
+   console.beginLog();
    IC.executeGlobal();
+   var log = console.endLog().toString();
    var c = outputs(files, "_c");
+   if (Object.keys(c).length == 0) {
+      // Keep ImageCalibration's first error, for the wrapper to report.
+      var m = log.match(/\*\*\* Error: ([^\n]*)/);
+      if (m && calibrationErrors.indexOf(m[1]) < 0) calibrationErrors.push(m[1]);
+      return {};
+   }
 
    var CC = ProcessInstance.fromIcon(CFG.template);
    if (CC == null || !(CC instanceof CosmeticCorrection))
@@ -180,6 +190,7 @@ function calibrate(files) {
       if (File.exists(p)) cc[f] = p;
    }
    removeFiles(values(c));
+   if (Object.keys(cc).length == 0) return {};
 
    var DB = new Debayer;
    DB.targetItems = targets(values(cc));
@@ -247,7 +258,9 @@ function main() {
       paths.forEach(function (p) { if (!seen[p]) notMeasured.push(original[p]); });
       removeFiles(paths);
    }
-   if (measurements.length == 0) throw new Error("none of the frames could be calibrated and measured");
+   if (measurements.length == 0)
+      throw new Error("none of the frames could be calibrated and measured"
+                      + (calibrationErrors.length ? ": " + calibrationErrors.join("; ") : ""));
    progress(98, "evaluating the expressions");
 
    // Measurements in the expression units, in the order of CFG.files.
@@ -314,7 +327,8 @@ function main() {
       return o;
    });
    writeCSV(P, out, indexOf);
-   return { ok: true, rows: out, notCalibrated: notCalibrated, notMeasured: notMeasured };
+   return { ok: true, rows: out, notCalibrated: notCalibrated, notMeasured: notMeasured,
+            calibrationErrors: calibrationErrors };
 }
 
 try {

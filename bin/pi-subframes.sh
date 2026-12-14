@@ -12,7 +12,7 @@
 #   -t, --template NAME  name of that icon (default CC)
 #       --scale ARCSEC   subframe scale, arcsec/pixel
 #       --gain E         camera gain, e-/ADU
-#       --bits N         camera resolution, bits
+#       --bits N         camera resolution, bits (default 16)
 #       --midnight H     site local midnight, UTC hour
 #   -n, --dry-run        list the frames, masters and settings, and exit
 #       --timeout SEC    stop PixInsight after SEC seconds (default 7200)
@@ -38,15 +38,14 @@
 # The expressions take SubframeSelector's variables, with XSigma, XMin, XMax and XMedian, and
 # JavaScript (Math.abs...). The CSV's weight column is PSFSignalWeight, WBPP's default weight.
 #
-# Settings, unless given as options:
-#   subframe scale  206.265 x XPIXSZ / focal length; the focal length is the equipment file's,
-#                   else the frames' FOCALLEN
-#   camera gain     the equipment file's, else the frames' EGAIN
-#   resolution      the equipment file's
-#   local midnight  PI_SITE_MIDNIGHT from the config file, else from the frames' SITELONG
-# The equipment file (PI_EQUIPMENT, default "equipment" beside the config file) has a line
-# per telescope and camera, matched to the frames' TELESCOP and INSTRUME:
-#   AT115EDT | ZWO ASI533MC Pro | 14 | 805       telescope | camera | bits | focal mm [| gain]
+# Settings, unless given as options, come from the frames' headers:
+#   subframe scale  206.265 x XPIXSZ / FOCALLEN, else 1 (FWHM in pixels)
+#   camera gain     EGAIN, else 1 (Median and Noise in ADU)
+#   resolution      16 bits, the range of the FITS data
+#   local midnight  PI_SITE_MIDNIGHT from the config file, else from SITELONG, else 0 UTC
+# They set the units of the measurements in the CSV. The default approval expressions use
+# only ratios and counts, so they reject the same frames whatever the settings; set them when
+# an expression of your own uses units, such as FWHM < 3 (arcseconds).
 #
 # Exit codes: 0 ok, 1 usage/environment error, 2 some frames not calibrated or measured,
 # 3 no result.
@@ -129,7 +128,7 @@ trap cleanup EXIT
 trap 'echo >&2; exit 130' INT TERM
 sel=$tmp/selection.json
 code=0
-python3 -I "$PIS_ROOT/lib/select-lights.py" "$dir" "$ext" "$filter" "$PI_EQUIPMENT" \
+python3 -I "$PIS_ROOT/lib/select-lights.py" "$dir" "$ext" "$filter" \
   "$midnight" "$scale" "$gain" "$bits" >"$sel" || code=$?
 if ((code == 4)) && [[ -n ${PIS_SKIP_EMPTY:-} ]]; then
   echo "  no ${ext:+$ext }light frames with filter $filter: skipped" >&2
@@ -145,6 +144,8 @@ p, m = s["params"], s["masters"]
 print(f'{len(s["files"])} light frames, {s["equipment"]}', file=sys.stderr)
 print(f'  subframe scale {p["scale"]:.4f}"/px, gain {p["gain"]:.4f} e-/ADU, '
       f'{p["bits"]}-bit, local midnight {p["midnight"]} UTC', file=sys.stderr)
+for n in s["notes"]:
+    print("  note: " + n, file=sys.stderr)
 for k in ("bias", "dark", "flat"):
     print(f'  master {k}: {os.path.basename(m[k]) if m[k] else "none"}', file=sys.stderr)
 for problem in m["problems"]:
@@ -206,6 +207,8 @@ for x in bad:
     lines.append(f"{os.path.relpath(x['path'], session)}  # {why}")
 with open(rejected, "w") as f:
     f.write("\n".join(lines) + "\n")
+for e in r.get("calibrationErrors", []):
+    print("ImageCalibration: " + e, file=sys.stderr)
 for k, what in (("notCalibrated", "not calibrated"), ("notMeasured", "not measured")):
     for f in r[k]:
         print(f"{what}: {f}", file=sys.stderr)

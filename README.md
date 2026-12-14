@@ -108,8 +108,11 @@ To have jobs run in a PixInsight you can watch, start it in a numbered slot: `Pi
 tests/run-tests.sh
 ```
 
-These are end-to-end tests of `pi-make-master.sh` on small synthetic FITS subs. They run PixInsight
-headless and take a couple of minutes.
+These are end-to-end tests that run PixInsight headless and take a few minutes. They cover
+`pi-make-master.sh` on small synthetic FITS subs, and `pi-subframes.sh` and `pi-wbpp.sh` on
+synthetic sessions made by `tests/make-synthetic-session.py`. In those sessions one frame has
+clouds, one has trailed stars and one has a bright sky, and the tests check that each is rejected
+for the right reason and left out of WBPP.
 
 The bash scripts are kept clean under [ShellCheck](https://www.shellcheck.net/):
 

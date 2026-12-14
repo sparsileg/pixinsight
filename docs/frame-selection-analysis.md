@@ -219,3 +219,5 @@ master-dark detection off. To use different settings without changing the reposi
 - The calibration in `pi-subframes.sh` follows WBPP's settings for lights. It doesn't need to
   match WBPP exactly, because it only has to rank frames within a session, and WBPP calibrates
   the originals again itself.
+- ImageCalibration only accepts XISF masters, so `pi-subframes.sh` refuses FITS masters before
+  it starts PixInsight. WBPP's own masters are XISF already.

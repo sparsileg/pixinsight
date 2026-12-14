@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """select-lights.py — pick the light frames of one filter and work out the camera settings.
 
-Usage: select-lights.py DIR EXT FILTER EQUIPMENT_FILE MIDNIGHT SCALE GAIN BITS
+Usage: select-lights.py DIR EXT FILTER MIDNIGHT SCALE GAIN BITS
 
 EXT is fit, xisf or empty (both). MIDNIGHT, SCALE, GAIN and BITS override what is worked out from the
-frames and the equipment file; pass "" to work it out.
+frames' headers; pass "" to work it out. What neither gives gets a nominal value (scale 1, gain 1,
+16 bits, midnight 0 UTC), with a note: these only set the units of SubframeSelector's
+measurements, not which frames the default approval expressions reject.
 
 Light frames are the images below DIR with IMAGETYP "Light" (or, without IMAGETYP, inside a
 "lights" folder) and the given FILTER, outside "results" and "masters" folders and dot folders.
-Prints JSON: {"files", "params", "equipment", "skipped", "exposures", "masters": {"bias",
+Prints JSON: {"files", "params", "notes", "equipment", "skipped", "exposures", "masters": {"bias",
 "dark", "flat", "problems"}} (the session masters, see find_masters), or
 {"error": "..."}. Exits 0; 4 if there are no such frames; 1 on other errors.
 """
@@ -16,6 +18,7 @@ Prints JSON: {"files", "params", "equipment", "skipped", "exposures", "masters":
 import json
 import os
 import re
+import statistics
 import sys
 import xml.etree.ElementTree as ET
 
@@ -71,24 +74,6 @@ def number(v):
         return None
 
 
-def load_equipment(path):
-    """Lines of: telescope | camera | bits | focal_mm [| gain_e_per_adu]"""
-    table = []
-    if not path or not os.path.isfile(path):
-        return table
-    with open(path, encoding="utf-8") as f:
-        for n, line in enumerate(f, 1):
-            line = line.split("#", 1)[0].strip()
-            if not line:
-                continue
-            cols = [c.strip() for c in line.split("|")]
-            if len(cols) < 4:
-                raise ValueError(f"{path}:{n}: want telescope | camera | bits | focal_mm [| gain]")
-            table.append({"telescope": cols[0], "camera": cols[1], "bits": number(cols[2]),
-                          "focal": number(cols[3]), "gain": number(cols[4]) if len(cols) > 4 else None})
-    return table
-
-
 def find_masters(top, want_filter, exposures):
     """The session's master bias, dark and flat for these lights, from TOP/masters: the dark
     of the lights' exposure, the flat of their filter, any bias. Type, exposure and filter
@@ -126,6 +111,9 @@ def find_masters(top, want_filter, exposures):
         problems.append(f"{'no' if not darks else 'more than one'} {exposure:g}s master dark in {folder}")
     if len(flats) != 1:
         problems.append(f"{'no' if not flats else 'more than one'} master flat for filter {want_filter} in {folder}")
+    for kind, xs in (("bias", found["bias"]), ("dark", darks), ("flat", flats)):
+        if len(xs) == 1 and not xs[0]["path"].lower().endswith(EXTS["xisf"]):
+            problems.append(f"the master {kind} must be XISF for ImageCalibration: {xs[0]['path']}")
     if len(found["bias"]) > 1:
         problems.append(f"more than one master bias in {folder}")
     one = lambda xs: xs[0]["path"] if len(xs) == 1 else None
@@ -133,10 +121,10 @@ def find_masters(top, want_filter, exposures):
 
 
 def main():
-    top, ext, want_filter, equipment_file, o_midnight, o_scale, o_gain, o_bits = sys.argv[1:9]
-    equipment = load_equipment(equipment_file)
+    top, ext, want_filter, o_midnight, o_scale, o_gain, o_bits = sys.argv[1:8]
     wanted = EXTS[ext] if ext else EXTS["fit"] + EXTS["xisf"]
-    files, settings, skipped, exposures = [], {}, {"other filter": 0, "not a light": 0}, set()
+    files, rigs, skipped, exposures = [], {}, {"other filter": 0, "not a light": 0}, set()
+    found = {"scale": [], "gain": [], "midnight": []}
     for root, dirs, names in os.walk(top):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d.lower() not in ("results", "masters"))
         for name in sorted(names):
@@ -153,21 +141,18 @@ def main():
                 skipped["other filter"] += 1
                 continue
             telescope, camera = h.get("TELESCOP", ""), h.get("INSTRUME", "")
-            row = next((e for e in equipment if e["telescope"].lower() == telescope.lower()
-                        and e["camera"].lower() == camera.lower()), None)
-            pixel = number(h.get("XPIXSZ"))
-            focal = (row and row["focal"]) or number(h.get("FOCALLEN"))
+            pixel, focal = number(h.get("XPIXSZ")), number(h.get("FOCALLEN"))
             scale = number(o_scale) or (206.264806 * pixel / focal if pixel and focal else None)
-            gain = number(o_gain) or (row and row["gain"]) or number(h.get("EGAIN"))
-            bits = number(o_bits) or (row and row["bits"])
+            gain = number(o_gain) or number(h.get("EGAIN"))
             midnight = number(o_midnight)
             lon = number(h.get("SITELONG"))
             if midnight is None and lon is not None:
                 midnight = round(-lon / 15) % 24
-            key = (telescope, camera, round(scale, 4) if scale else None,
-                   round(gain, 4) if gain else None, bits, midnight)
-            s = settings.setdefault(key, {"files": 0, "first": path, "in_table": row is not None})
-            s["files"] += 1
+            for k, v in (("scale", scale), ("gain", gain), ("midnight", midnight)):
+                if v is not None:
+                    found[k].append(v)
+            r = rigs.setdefault((telescope, camera), {"files": 0, "first": path})
+            r["files"] += 1
             files.append(path)
             exptime = number(h.get("EXPTIME") or h.get("EXPOSURE"))
             if exptime is not None:
@@ -176,27 +161,36 @@ def main():
     if not files:
         raise NoFrames(f"no {ext + ' ' if ext else ''}light frames with FILTER '{want_filter}' below {top}"
                          + "".join(f"; {n} {k}" for k, n in skipped.items() if n))
-    if len(settings) > 1:
-        lines = [f"  {t or '?'} + {c or '?'}: scale {sc}, gain {g}, bits {b}, midnight {m} "
-                 f"({s['files']} files, e.g. {s['first']})" for (t, c, sc, g, b, m), s in settings.items()]
-        raise ValueError("the frames need different settings; run one session at a time "
-                         "or set them with options:\n" + "\n".join(lines))
-    (telescope, camera, scale, gain, bits, midnight), s = next(iter(settings.items()))
-    missing = [n for n, v in (("subframe scale (--scale, or XPIXSZ and FOCALLEN)", scale),
-                              ("camera gain (--gain, or EGAIN)", gain),
-                              ("camera resolution in bits (--bits, or the equipment file)", bits),
-                              ("site local midnight (--midnight, PI_SITE_MIDNIGHT, or SITELONG)", midnight))
-               if v is None]
-    if missing:
-        where = "" if s["in_table"] else (f"; add a line for '{telescope}' | '{camera}' to {equipment_file}")
-        raise ValueError("unknown " + ", ".join(missing) + where)
+    if len(rigs) > 1:
+        lines = [f"  {t or '?'} + {c or '?'}: {r['files']} frame{'s' if r['files'] > 1 else ''}, e.g. {r['first']}"
+                 for (t, c), r in rigs.items()]
+        raise ValueError("the frames come from more than one telescope or camera; "
+                         "run one session at a time:\n" + "\n".join(lines))
+    telescope, camera = next(iter(rigs))
+    # The headers can differ a little from frame to frame (FOCALLEN after refocusing, say);
+    # the median stands for the session. These only set the units of the measurements.
+    scale, gain, midnight = (statistics.median(found[k]) if found[k] else None
+                             for k in ("scale", "gain", "midnight"))
+    bits = number(o_bits)
+    notes = []
+    if scale is None:
+        scale = 1
+        notes.append("no XPIXSZ and FOCALLEN in the headers: FWHM in pixels (--scale to set it)")
+    if gain is None:
+        gain = 1
+        notes.append("no EGAIN in the headers: gain 1, Median and Noise in ADU (--gain to set it)")
+    if bits is None:
+        bits = 16
+    if midnight is None:
+        midnight = 0
+        notes.append("no SITELONG in the headers: local midnight 0 UTC (--midnight to set it)")
     if bits not in (8, 10, 12, 14, 16):
         raise ValueError(f"camera resolution must be 8, 10, 12, 14 or 16 bits, not {bits:g}")
-    print(json.dumps({"files": files, "skipped": skipped,
+    print(json.dumps({"files": files, "skipped": skipped, "notes": notes,
                       "equipment": f"{telescope} + {camera}",
                       "exposures": sorted(exposures),
                       "masters": find_masters(top, want_filter, sorted(exposures)),
-                      "params": {"scale": scale, "gain": gain, "bits": int(bits), "midnight": int(midnight)}}))
+                      "params": {"scale": scale, "gain": gain, "bits": int(bits), "midnight": int(round(midnight))}}))
 
 
 if __name__ == "__main__":
