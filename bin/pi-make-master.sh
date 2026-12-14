@@ -34,6 +34,9 @@
 #       --headless      run in a new hidden PixInsight even if one is open
 #       --timeout SEC   how long to wait for PixInsight (default 3600)
 #   -h, --help
+# In a terminal a progress bar with a percentage is shown (on stderr); not when the output
+# is piped, redirected or captured. PI_PROGRESS=0 turns it off. The percentage moves between
+# steps: PixInsight reports nothing while it calibrates or integrates.
 # By default the job goes to an open PixInsight if there is one, otherwise headless.
 #
 # Each finished master is sanity-checked (level, noise, evenness, hot pixels and change from
@@ -172,10 +175,10 @@ if [[ $type == flat ]]; then
 fi
 
 { pis_cfg_line type "$type" dir "$subdir" outDir "$outdir" year "$year" dryRun "$dry" \
-               live "$live" check "$check" resultPath "$result" "${extra[@]}"
+               live "$live" check "$check" resultPath "$result" progressPath "$tmp/progress" "${extra[@]}"
   cat "$PIS_ROOT/pjsr/make-master.js"; } > "$js"
 
-pis_run_pjsr "$js" "$result" "$timeout" "$slot" "$tmp/pixinsight.log" || exit 3
+pis_run_pjsr "$js" "$result" "$timeout" "$slot" "$tmp/pixinsight.log" "$tmp/progress" || exit 3
 
 python3 -I - "$result" <<'PY'
 import json, sys

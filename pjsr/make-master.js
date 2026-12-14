@@ -32,6 +32,15 @@ function writeResult(o) {
    f.close();
 }
 
+// How far along the job is, for the wrapper's progress bar.
+function progress(percent, label) {
+   if (!CFG.progressPath) return;
+   var f = new File;
+   f.createForWriting(CFG.progressPath);
+   f.outTextLn(Math.round(percent) + " " + label);
+   f.close();
+}
+
 function listSubs(dir) {
    var seen = {}, out = [];
    [".fit", ".fits", ".fts", ".xisf"].forEach(function (e) {
@@ -334,7 +343,8 @@ function main() {
 
       // --- Read and validate headers --------------------------------------------
       var groups = {}, problems = [], ccdTemps = [], subs = [];
-      files.forEach(function (p) {
+      files.forEach(function (p, i) {
+         progress(25 + 3 * i / files.length, "reading headers");
          var h = readHeader(p), kw = h.kw, name = File.extractNameAndExtension(p);
          var type = kw["IMAGETYP"] || "";
          if (!T.subType.test(type) || /master/i.test(type)) {
@@ -418,6 +428,7 @@ function main() {
 
       // --- Integrate -----------------------------------------------------------
       P = new ImageIntegration;
+      if (flat) progress(28, "calibrating " + n + " flats");
       var inputs = flat ? calibrateFlats(subs, cal.path) : subs.map(function (x) { return x.path; });
       P.images = inputs.map(function (p) { return [true, p, "", ""]; });
       P.combination = II.Average;
@@ -446,6 +457,7 @@ function main() {
       P.noGUIMessages = true;
       P.showImages = CFG.live;
       log("integrating...");
+      progress(flat ? 38 : 28, "integrating " + n + " subs");
       if (!P.executeGlobal()) throw new Error("ImageIntegration failed (see the PixInsight console)");
 
       var w = ImageWindow.windowById(P.integrationImageId);
@@ -476,6 +488,7 @@ function main() {
                   "Flats calibrated with " + File.extractNameAndExtension(cal.path)));
       w.keywords = kws;
 
+      progress(80, "saving the master");
       if (!w.saveAs(outPath, false, false, false, false))
          throw new Error("could not save " + outPath);
       log("saved " + outPath);
@@ -493,6 +506,7 @@ function main() {
       res.ok = true;
       if (CFG.check) {
          log("checking the master...");
+         progress(82, "checking the master");
          res.analysis = checkMaster(img, s0, outPath);
          res.analysis.issues.forEach(function (x) { log("CHECK: " + x); });
       }

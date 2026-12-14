@@ -66,14 +66,58 @@ d = {k: {"true": True, "false": False}.get(v, v) for k, v in zip(a[0::2], a[1::2
 print("var CFG = " + json.dumps(d) + ";")' "$@"
 }
 
+# A progress bar is drawn only when stderr is a terminal that understands ANSI codes, so
+# nothing is added to output that is piped, redirected or captured by another script.
+# PI_PROGRESS=0 turns it off.
+pis_want_progress() { [[ -t 2 && ${TERM:-dumb} != dumb && ${PI_PROGRESS:-1} != 0 ]]; }
+
+# pis_draw_progress PERCENT LABEL SPINNER
+pis_draw_progress() {
+  local pct=$1 width=30 full=# empty=- bar="" i
+  [[ ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} == *[Uu][Tt][Ff]* ]] && { full=█; empty=░; }
+  for ((i = 0; i < width; i++)); do
+    if ((i < pct * width / 100)); then bar+=$full; else bar+=$empty; fi
+  done
+  printf '\r\033[K\033[32m%s\033[0m %3d%%  %s %s' "$bar" "$pct" "$2" "$3" >&2
+}
+
+# Redraw from FILE ("PERCENT LABEL", written by the PJSR job) until killed or the caller is
+# gone. The spinner shows it is alive during steps that report nothing until they finish.
+pis_watch_progress() {
+  local file=$1 pct=0 label="starting PixInsight" p l spin="|/-\\" n=0
+  while kill -0 $$ 2>/dev/null; do
+    if [[ -s $file ]] && read -r p l <"$file" && [[ $p =~ ^[0-9]+$ ]]; then pct=$p label=$l; fi
+    pis_draw_progress "$pct" "$label" "${spin:n++%4:1}"
+    sleep 0.2
+  done
+}
+
 # Run a PJSR script and wait for the JSON result it writes.
-#   pis_run_pjsr SCRIPT RESULT TIMEOUT_S SLOT LOG
+#   pis_run_pjsr SCRIPT RESULT TIMEOUT_S SLOT LOG [PROGRESS_FILE]
 # SLOT empty = new hidden instance (Qt "offscreen" platform, so that no window appears). Returns 0 when RESULT exists, 3 on timeout or failure.
 pis_run_pjsr() {
+  local watcher="" code=0
+  if [[ -n ${6:-} ]] && pis_want_progress; then
+    [[ -n $4 ]] && echo "Sending job to the open PixInsight (slot $4)." >&2
+    pis_watch_progress "$6" &
+    watcher=$!
+  fi
+  pis_run_job "$@" || code=$?
+  if [[ -n $watcher ]]; then
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    if ((code == 0)); then pis_draw_progress 100 "finished" ""; echo >&2
+    else printf '\r\033[K' >&2
+    fi
+  fi
+  return "$code"
+}
+
+pis_run_job() {
   local js=$1 result=$2 timeout=$3 slot=$4 log=$5 i
   rm -f "$result"
   if [[ -n $slot ]]; then
-    echo "Sending job to the open PixInsight (slot $slot); watch its Process Console." >&2
+    [[ -n ${watcher:-} ]] || echo "Sending job to the open PixInsight (slot $slot); watch its Process Console." >&2
     "$PI_EXE" -x="$slot:$js" >"$log" 2>&1 || { echo "error: could not send the job to slot $slot" >&2; return 3; }
     for ((i = 0; i < timeout * 2; i++)); do
       [[ -s $result ]] && return 0
@@ -82,7 +126,7 @@ pis_run_pjsr() {
     echo "error: no result from PixInsight after ${timeout}s" >&2
     return 3
   fi
-  echo "Running PixInsight headless..." >&2
+  [[ -n ${watcher:-} ]] || echo "Running PixInsight headless..." >&2
   QT_QPA_PLATFORM=offscreen timeout "$timeout" "$PI_EXE" -n --automation-mode --no-startup-scripts -r="$js" --force-exit >"$log" 2>&1 || true
   [[ -s $result ]] && return 0
   echo "error: PixInsight produced no result; its output:" >&2

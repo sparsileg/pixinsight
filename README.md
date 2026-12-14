@@ -52,6 +52,9 @@ pi-make-master.sh                                     # add -n for a dry run
 - **Elsewhere:** if the session, its `masters/` or the library folder can't be found, the master
   goes in the folder you ran the script from.
 
+In a terminal, a progress bar shows the step and percentage. It is left out when the output is
+piped, redirected or captured by another script, and `PI_PROGRESS=0` turns it off.
+
 #### Sanity check
 
 Each finished master is checked and reported as `Check: OK` or `Check: LOOK AT THIS` with reasons:

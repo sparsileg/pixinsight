@@ -109,6 +109,12 @@ mkdir -p "$work/T-z-sess-20261206/masters"; cp "$old/data/masters"/MasterBias_* 
 cd "$work/T-z-sess-20261206" || exit 1
 check "dim flat is flagged"            0 "underexposed"        -- env PI_LIBRARY_ROOT="$work/emptylib" "$mm" --headless
 
+cd "$work/darkflat" || exit 1
+# util-linux "script" gives the command a terminal, so the progress bar should appear.
+check "progress bar on a terminal"     0 "100%"                -- env TERM=xterm script -qec "'$mm' -t darkflat -y 2027 -o '$work/out-tty' --headless" /dev/null
+out=$(TERM=xterm "$mm" -t darkflat -y 2027 -o "$work/out-pipe" --headless 2>&1)
+assert "no escape codes when captured" "escape codes in captured output" test "${out//$'\e'/}" = "$out"
+
 pr=$here/../bin/pi-run.sh
 echo 'var x = 1;'               > "$work/good.js"
 echo 'throw new Error("boom");' > "$work/throws.js"
