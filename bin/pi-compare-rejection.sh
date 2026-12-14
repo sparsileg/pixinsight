@@ -17,23 +17,26 @@
 # The subs are only read. Takes about a minute for 60 subs of 9 Mpx.
 
 set -euo pipefail
+# shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
 pis_load_config
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-outdir="" mode=auto timeout=3600 subdir=.
+outdir="" mode=auto timeout=3600 subdir=""
 while (($#)); do
   case "$1" in
-    -o|--outdir) outdir=${2:-}; shift 2 ;;
+    -o|--outdir) pis_need_value "$@"; outdir=$2; shift 2 ;;
     --live)      mode=live; shift ;;
     --headless)  mode=headless; shift ;;
-    --timeout)   timeout=${2:-}; shift 2 ;;
+    --timeout)   pis_need_value "$@"; timeout=$2; shift 2 ;;
     -h|--help)   usage; exit 0 ;;
     -*)          usage >&2; pis_die "unknown option: $1" ;;
-    *)           subdir=$1; shift ;;
+    *)           [[ -z $subdir ]] || pis_die "only one subs folder can be given"
+                 subdir=$1; shift ;;
   esac
 done
+subdir=${subdir:-.}
 [[ -n $outdir ]] || pis_die "an output folder is required (-o DIR)"
 [[ -d $subdir ]] || pis_die "no such folder: $subdir"
 [[ $timeout =~ ^[0-9]+$ ]] || pis_die "timeout must be a number of seconds"

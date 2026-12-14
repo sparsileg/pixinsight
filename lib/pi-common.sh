@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # pi-common.sh — shared helpers for the Pixinsight Scripts bash tools. Source it; don't run it.
 #
 # Settings, each from the environment, else from the config file, else the default:
@@ -9,6 +10,7 @@
 # Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pixinsight-scripts/config,
 # a bash file of VAR=value lines (see config.example).
 
+# shellcheck disable=SC2034  # used by the scripts that source this file
 PIS_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 PIS_CONFIG=${PIS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pixinsight-scripts/config}
 
@@ -28,6 +30,9 @@ pis_load_config() {
 }
 
 pis_die() { echo "error: $*" >&2; exit 1; }
+
+# pis_need_value "$@" — inside an option loop: the option in $1 must be followed by a value.
+pis_need_value() { (($# >= 2)) || pis_die "option $1 needs a value"; }
 
 pis_require() {
   [[ -x $PI_EXE ]] || pis_die "PixInsight not found at $PI_EXE (set PI_EXE)"

@@ -52,6 +52,14 @@ pi-make-master.sh                                     # add -n for a dry run
 - **Elsewhere:** if the session, its `masters/` or the library folder can't be found, the master
   goes in the folder you ran the script from.
 
+#### Sanity check
+
+Each finished master is checked and reported as `Check: OK` or `Check: LOOK AT THIS` with reasons:
+level, noise, evenness, banding and hot pixels for bias, darks and dark flats, plus the change from
+an earlier library master with the same settings; brightness, saturation and corner falloff for
+flats. It only warns, and `--no-check` turns it off. The limits are first estimates, and it can't
+tell whether a flat will correct your lights.
+
 Run `pi-make-master.sh --help` for all options.
 
 ## Documentation
@@ -88,6 +96,12 @@ tests/run-tests.sh
 
 These are end-to-end tests of `pi-make-master.sh` on small synthetic FITS subs. They run PixInsight
 headless and take a couple of minutes.
+
+The bash scripts are kept clean under [ShellCheck](https://www.shellcheck.net/):
+
+```
+shellcheck install.sh bin/*.sh lib/*.sh tests/*.sh
+```
 
 ## License
 

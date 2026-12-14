@@ -1,6 +1,7 @@
 // make-master.js — body of the PixInsight (PJSR) script run by bin/pi-make-master.sh.
 // Not runnable on its own: the wrapper prepends a line defining CFG:
 //   var CFG = { type: "bias"|"dark"|"darkflat"|"flat", dir, outDir, year, dryRun, live, resultPath };
+// plus check (bool) and library (for comparison with earlier masters);
 // and for flats also { date, darkFlatLibrary, sessionMasters, workDir }.
 // It validates the subs (and calibrates flats), integrates them with ImageIntegration, saves the master, and writes
 // a JSON result to CFG.resultPath for the wrapper to report.
@@ -176,6 +177,149 @@ function calibrateFlats(subs, master) {
    return out;
 }
 
+// --- Sanity check of a finished master -----------------------------------------
+// Levels below are in 16-bit ADU. The limits are starting points, set from one camera
+// (ASI533MC Pro) and few data sets: expect to tune them.
+
+function samples(img) {
+   var a = new Float32Array(img.width * img.height);
+   img.getSamples(a);
+   return a;
+}
+
+function medianOf(v) {
+   v.sort(function (a, b) { return a - b; });
+   return v[v.length >> 1];
+}
+
+// Count of pixels more than 1000 ADU above the median.
+function hotCount(a, med) {
+   var lim = med + 1000 / 65535, c = 0;
+   for (var i = 0; i < a.length; ++i) if (a[i] > lim) ++c;
+   return c;
+}
+
+// The newest earlier library master taken with the same settings, or null.
+function previousMaster(s, outPath) {
+   if (!CFG.library) return null;
+   var dirs = subfolders(CFG.library).sort().reverse();
+   dirs.push(CFG.library);
+   var want = CFG.type == "bias" ? /master\s*bias/i : /master\s*dark/i;
+   for (var i = 0; i < dirs.length; ++i) {
+      var found = listSubs(dirs[i]).reverse().filter(function (p) {
+         if (p == outPath) return false;
+         var h = readHeader(p);
+         return want.test(h.kw["IMAGETYP"] || "") && mismatch(h, s, true) === "";
+      });
+      if (found.length) return found[0];
+   }
+   return null;
+}
+
+// Bias, dark and dark flat: level, noise, evenness, banding, hot pixels.
+function checkDarkLike(img, s, outPath, r) {
+   var W = img.width, H = img.height, a = samples(img), med = img.median();
+   var level = med * 65535, noise = 1.4826 * img.MAD() * 65535;
+   var lim = CFG.type == "dark" ? { noise: 20, even: 10 } : { noise: 5, even: 5 };
+
+   var block = [], bn = [], row = [], rn = [], col = [], cn = [];
+   for (var y = 0; y < H; ++y)
+      for (var x = 0; x < W; ++x) {
+         var d = (a[y * W + x] - med) * 65535;
+         if (Math.abs(d) >= 100) continue;   // hot and cold pixels are counted separately
+         var b = 3 * Math.floor(3 * y / H) + Math.floor(3 * x / W);
+         block[b] = (block[b] || 0) + d; bn[b] = (bn[b] || 0) + 1;
+         row[y] = (row[y] || 0) + d;     rn[y] = (rn[y] || 0) + 1;
+         col[x] = (col[x] || 0) + d;     cn[x] = (cn[x] || 0) + 1;
+      }
+   function spread(sum, n) {
+      var m = [];
+      for (var i = 0; i < sum.length; ++i) if (n[i]) m.push(sum[i] / n[i]);
+      return Math.max.apply(null, m) - Math.min.apply(null, m);
+   }
+   var even = spread(block, bn), rows = spread(row, rn), cols = spread(col, cn);
+   var hot = hotCount(a, med);
+   r.metrics.push("level " + level.toFixed(1) + " ADU, noise " + noise.toFixed(2) +
+                  ", unevenness " + even.toFixed(2) + ", banding rows " + rows.toFixed(2) +
+                  " / columns " + cols.toFixed(2) + ", hot pixels " + hot);
+
+   // The 533's bias level is 40 x OFFSET; other sensors differ, so they are not checked.
+   if (sensorOf(s.instr) == "533MC" && s.offset !== undefined && Math.abs(level - 40 * s.offset) > 100)
+      r.issues.push("level " + level.toFixed(0) + " ADU is far from the expected " +
+                    (40 * s.offset) + " for offset " + s.offset + " (light leak, or wrong frames?)");
+   if (noise > lim.noise) r.issues.push("noise " + noise.toFixed(1) + " ADU is above " + lim.noise);
+   if (even > lim.even)
+      r.issues.push("uneven by " + even.toFixed(1) + " ADU across the frame (gradient, glow or light leak)");
+   if (Math.max(rows, cols) > lim.even)
+      r.issues.push("banding: row or column averages differ by " + Math.max(rows, cols).toFixed(1) + " ADU");
+   if (hot > 0.001 * a.length) r.issues.push(hot + " hot pixels, over 0.1% of the frame");
+
+   var prev = previousMaster(s, outPath);
+   if (!prev) { r.metrics.push("no earlier master with these settings to compare with"); return; }
+   var w = ImageWindow.open(prev)[0];
+   var pimg = w.mainView.image, pmed = pimg.median();
+   var plevel = pmed * 65535, phot = hotCount(samples(pimg), pmed);
+   w.forceClose();
+   r.metrics.push("compared with " + File.extractNameAndExtension(prev) + ": level " +
+                  plevel.toFixed(1) + " ADU, hot pixels " + phot);
+   if (Math.abs(level - plevel) > 5)
+      r.issues.push("level differs by " + (level - plevel).toFixed(1) + " ADU from the earlier master");
+   if (Math.abs(hot - phot) > 50 && Math.max(hot, phot) > 2 * Math.min(hot, phot))
+      r.issues.push("hot pixel count changed from " + phot + " to " + hot);
+}
+
+// Flats: brightness, clipping, and the shape of the illumination.
+function checkFlat(img, s, r) {
+   var W = img.width, H = img.height, a = samples(img);
+   var pattern = /^[RGB]{4}$/.test(s.bayer) ? s.bayer : "";
+
+   // Median of one Bayer position (every fourth pixel) inside a rectangle.
+   function cell(i, x0, y0, w, h) {
+      var v = [];
+      for (var y = y0 + (i >> 1); y < y0 + h; y += 2)
+         for (var x = x0 + (i & 1); x < x0 + w; x += 2) v.push(a[y * W + x]);
+      return medianOf(v);
+   }
+   var levels = [0, 1, 2, 3].map(function (i) { return cell(i, 0, 0, W, H); });
+   var top = Math.max.apply(null, levels);
+   var clipped = 0;
+   for (var i = 0; i < a.length; ++i) if (a[i] > 0.9) ++clipped;
+
+   // Corners against the centre, on one channel (green if there is a Bayer pattern).
+   var g = pattern ? pattern.indexOf("G") : 0;
+   var bw = 2 * Math.floor(W / 20), bh = 2 * Math.floor(H / 20);
+   var xr = 2 * Math.floor((W - bw) / 2), yr = 2 * Math.floor((H - bh) / 2);
+   var centre = cell(g, 2 * Math.floor((W - bw) / 4), 2 * Math.floor((H - bh) / 4), bw, bh);
+   var corners = [[0, 0], [xr, 0], [0, yr], [xr, yr]].map(function (c) {
+      return cell(g, c[0], c[1], bw, bh) / centre;
+   });
+   var lo = Math.min.apply(null, corners), hi = Math.max.apply(null, corners);
+
+   function pct(v) { return (100 * v).toFixed(1) + "%"; }
+   r.metrics.push("levels " + levels.map(function (v, i) {
+      return (pattern ? pattern.charAt(i) : "c" + i) + " " + pct(v);
+   }).join(" / ") + " of full scale");
+   r.metrics.push("corners " + pct(lo) + " to " + pct(hi) + " of centre");
+
+   if (top < 0.15) r.issues.push("underexposed: brightest channel is only " + pct(top) + " of full scale");
+   if (top > 0.8) r.issues.push("too bright: brightest channel is " + pct(top) + " of full scale");
+   if (clipped > 0.0001 * a.length) r.issues.push(clipped + " pixels are at or near saturation");
+   if (lo < 0.5) r.issues.push("a corner gets only " + pct(lo) + " of the centre's light (heavy vignetting)");
+   if (hi > 1.02) r.issues.push("a corner is brighter than the centre (stray light?)");
+   if (hi - lo > 0.1) r.issues.push("corners differ by " + pct(hi - lo) + " (tilt or one-sided light)");
+}
+
+function checkMaster(img, s, outPath) {
+   var r = { metrics: [], issues: [] };
+   try {
+      if (CFG.type == "flat") checkFlat(img, s, r);
+      else checkDarkLike(img, s, outPath, r);
+   } catch (e) {
+      r.issues.push("the check itself failed: " + ((e && e.message) || e));
+   }
+   return r;
+}
+
 function main() {
    var res = { ok: false, warnings: [] };
    var P = null;
@@ -347,6 +491,11 @@ function main() {
       res.rejectedLowPct = 100 * P.totalRejectedLowRK / totalPx;
       res.rejectedHighPct = 100 * P.totalRejectedHighRK / totalPx;
       res.ok = true;
+      if (CFG.check) {
+         log("checking the master...");
+         res.analysis = checkMaster(img, s0, outPath);
+         res.analysis.issues.forEach(function (x) { log("CHECK: " + x); });
+      }
 
       if (CFG.live) {
          // Leave the master and rejection maps open for inspection, with a display stretch.

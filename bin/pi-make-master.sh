@@ -28,12 +28,18 @@
 #   -y, --year YEAR     year for the name and default folder (required except for flat)
 #   -o, --outdir DIR    output folder (default: <library for TYPE>/YEAR, see
 #                       lib/pi-common.sh; flat: the session's masters/)
+#       --no-check      skip the sanity check of the finished master
 #   -n, --dry-run       check the subs and print the master's name; integrate nothing
 #       --live          run in the open PixInsight (fail if none is running)
 #       --headless      run in a new hidden PixInsight even if one is open
 #       --timeout SEC   how long to wait for PixInsight (default 3600)
 #   -h, --help
 # By default the job goes to an open PixInsight if there is one, otherwise headless.
+#
+# Each finished master is sanity-checked (level, noise, evenness, hot pixels and change from
+# an earlier library master; for flats brightness, saturation and corner falloff) and gets
+# "Check: OK" or "Check: LOOK AT THIS" with reasons. It only warns: the master is kept and
+# the exit code doesn't change.
 #
 # Integration settings: Average, no normalization, weights "Don't care", no rejection
 # normalization, clip low+high, no range clipping, rejection maps on, 32-bit result,
@@ -45,21 +51,23 @@
 # Exit codes: 0 ok, 1 usage/environment error, 2 subs rejected or PixInsight failed, 3 timeout.
 
 set -euo pipefail
+# shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
 pis_load_config
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-type="" year="" outdir="" mode=auto dry=false timeout=3600
+type="" year="" outdir="" mode=auto dry=false timeout=3600 check=true
 while (($#)); do
   case "$1" in
-    -t|--type)    type=${2:-}; shift 2 ;;
-    -y|--year)    year=${2:-}; shift 2 ;;
-    -o|--outdir)  outdir=${2:-}; shift 2 ;;
+    -t|--type)    pis_need_value "$@"; type=$2; shift 2 ;;
+    -y|--year)    pis_need_value "$@"; year=$2; shift 2 ;;
+    -o|--outdir)  pis_need_value "$@"; outdir=$2; shift 2 ;;
     -n|--dry-run) dry=true; shift ;;
+    --no-check)   check=false; shift ;;
     --live)       mode=live; shift ;;
     --headless)   mode=headless; shift ;;
-    --timeout)    timeout=${2:-}; shift 2 ;;
+    --timeout)    pis_need_value "$@"; timeout=$2; shift 2 ;;
     -h|--help)    usage; exit 0 ;;
     *)            usage >&2; pis_die "unknown option: $1" ;;
   esac
@@ -156,6 +164,7 @@ result=$tmp/result.json
 live=false; [[ -n $slot ]] && live=true
 
 extra=()
+[[ $type == flat ]] || extra=(library "$library")
 if [[ $type == flat ]]; then
   # Calibrated flats are large, so they go beside the output rather than in /tmp.
   [[ $dry == true ]] || work=$(mktemp -d "$outdir/.make-master.XXXXXX")
@@ -163,7 +172,7 @@ if [[ $type == flat ]]; then
 fi
 
 { pis_cfg_line type "$type" dir "$subdir" outDir "$outdir" year "$year" dryRun "$dry" \
-               live "$live" resultPath "$result" "${extra[@]}"
+               live "$live" check "$check" resultPath "$result" "${extra[@]}"
   cat "$PIS_ROOT/pjsr/make-master.js"; } > "$js"
 
 pis_run_pjsr "$js" "$result" "$timeout" "$slot" "$tmp/pixinsight.log" || exit 3
@@ -189,4 +198,11 @@ print(f"Rejected:  low {r['rejectedLowPct']:.3f}%  high {r['rejectedHighPct']:.3
 noise = f"  noise {r['noise']:.3e}" if r.get("noise") else ""
 print(f"Master:    median {r['median']:.6f}  MAD {r['mad']:.3e}{noise}  range {r['min']:.6f}..{r['max']:.6f}")
 print(f"Saved:     {r['path']}")
+a = r.get("analysis")
+if a:
+    print("Check:     " + ("LOOK AT THIS" if a["issues"] else "OK"))
+    for x in a["issues"]:
+        print(f"  ! {x}")
+    for x in a["metrics"]:
+        print(f"  {x}")
 PY

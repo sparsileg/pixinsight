@@ -7,8 +7,13 @@
 #   script must write it when done (this is how results come back to the shell).
 #   Without it, the live case returns as soon as the script is sent; the headless case
 #   waits for PixInsight to exit.
+#
+# Exit codes: 0 ok, 1 usage/environment error, 2 the script failed (headless only: it threw
+# an error or has a syntax error), 3 timeout or no result file. A script sent to an open
+# PixInsight can't report its errors here.
 
 set -euo pipefail
+# shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
 pis_load_config
 
@@ -19,8 +24,9 @@ while (($#)); do
   case "$1" in
     --live)     mode=live; shift ;;
     --headless) mode=headless; shift ;;
-    --timeout)  timeout=${2:-}; shift 2 ;;
+    --timeout)  pis_need_value "$@"; timeout=$2; shift 2 ;;
     -h|--help)  usage; exit 0 ;;
+    -*)         usage >&2; pis_die "unknown option: $1" ;;
     *)          args+=("$1"); shift ;;
   esac
 done
@@ -29,13 +35,44 @@ script=$(realpath "${args[0]}"); [[ -f $script ]] || pis_die "no such script: ${
 pis_require
 slot=$(pis_choose_slot "$mode")
 
-if ((${#args[@]} == 2)); then
-  result=$(realpath -m "${args[1]}")
-  log=$(mktemp "${TMPDIR:-/tmp}/pi-run.XXXXXX.log"); trap 'rm -f "$log"' EXIT
-  pis_run_pjsr "$script" "$result" "$timeout" "$slot" "$log" || exit 3
-  cat "$result"
-elif [[ -n $slot ]]; then
-  "$PI_EXE" -x="$slot:$script"
-else
-  QT_QPA_PLATFORM=offscreen timeout "$timeout" "$PI_EXE" -n --automation-mode --no-startup-scripts -r="$script" --force-exit
+result=""
+((${#args[@]} == 2)) && result=$(realpath -m "${args[1]}")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/pi-run.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
+status=$tmp/status
+
+# Headless, the script runs inside a try block that records how it ended, because
+# PixInsight exits with 0 even when a script fails. A syntax error leaves no record at all.
+job=$script
+if [[ -z $slot ]]; then
+  job=$tmp/job.js
+  { pis_cfg_line status "$status" | sed 's/^var CFG /var PIRUN /'
+    cat <<JS
+function pirunStatus(text) {
+   var f = new File; f.createForWriting(PIRUN.status); f.outTextLn(text); f.close();
+}
+try {
+#include "$script"
+   pirunStatus("ok");
+} catch (e) {
+   pirunStatus(String(e) + (e && e.lineNumber ? " (line " + e.lineNumber + ")" : ""));
+}
+JS
+  } > "$job"
 fi
+
+script_failed() { echo "error: script failed: $1" >&2; exit 2; }
+
+code=0
+if [[ -n $result ]]; then
+  pis_run_pjsr "$job" "$result" "$timeout" "$slot" "$tmp/pixinsight.log" || code=3
+elif [[ -n $slot ]]; then
+  "$PI_EXE" -x="$slot:$job"
+  exit
+else
+  QT_QPA_PLATFORM=offscreen timeout "$timeout" "$PI_EXE" -n --automation-mode --no-startup-scripts -r="$job" --force-exit || code=$?
+  if ((code == 124)); then echo "error: timed out after ${timeout}s" >&2; exit 3; fi
+  [[ -s $status ]] || script_failed "it did not run to the end (syntax error?)"
+fi
+if [[ -z $slot && -s $status && $(<"$status") != ok ]]; then script_failed "$(<"$status")"; fi
+((code == 0)) || exit "$code"
+[[ -z $result ]] || cat "$result"
