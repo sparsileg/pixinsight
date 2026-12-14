@@ -7,6 +7,11 @@
 #   PI_BIAS_LIBRARY      bias masters             (default $PI_LIBRARY_ROOT/BiasLibrary)
 #   PI_DARK_LIBRARY      dark masters             (default $PI_LIBRARY_ROOT/DarkLibrary)
 #   PI_DARKFLAT_LIBRARY  dark-flat masters        (default $PI_LIBRARY_ROOT/DarkFlatsLibrary)
+#   PI_WBPP_ICONS        process icon file with the CosmeticCorrection icon, for pi-wbpp.sh and
+#                        pi-subframes.sh (default: the repository's pjsr/cosmetic-correction.xpsm)
+#   PI_EQUIPMENT         telescope/camera table   (default: "equipment" beside the config file)
+#   PI_SITE_MIDNIGHT     site local midnight, UTC hour (default: from the frames' SITELONG)
+#   PI_WORK_DIR          pi-subframes.sh work folder (default: the session's results/.sfs-work)
 # Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pixinsight-scripts/config,
 # a bash file of VAR=value lines (see config.example).
 
@@ -15,13 +20,16 @@ PIS_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 PIS_CONFIG=${PIS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pixinsight-scripts/config}
 
 pis_load_config() {
-  local v vars=(PI_EXE PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY)
+  local v vars=(PI_EXE PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY
+                PI_WBPP_ICONS PI_EQUIPMENT PI_SITE_MIDNIGHT PI_WORK_DIR)
   local -A env_set=()
   for v in "${vars[@]}"; do [[ -n ${!v+x} ]] && env_set[$v]=${!v}; done
   # shellcheck source=/dev/null
   [[ -f $PIS_CONFIG ]] && source "$PIS_CONFIG"
   for v in "${!env_set[@]}"; do printf -v "$v" '%s' "${env_set[$v]}"; done
   PI_EXE=${PI_EXE:-/opt/PixInsight/bin/PixInsight.sh}
+  PI_EQUIPMENT=${PI_EQUIPMENT:-$(dirname "$PIS_CONFIG")/equipment}
+  PI_WBPP_ICONS=${PI_WBPP_ICONS:-$PIS_ROOT/pjsr/cosmetic-correction.xpsm}
   if [[ -n ${PI_LIBRARY_ROOT:-} ]]; then
     PI_BIAS_LIBRARY=${PI_BIAS_LIBRARY:-$PI_LIBRARY_ROOT/BiasLibrary}
     PI_DARK_LIBRARY=${PI_DARK_LIBRARY:-$PI_LIBRARY_ROOT/DarkLibrary}
@@ -37,6 +45,23 @@ pis_need_value() { (($# >= 2)) || pis_die "option $1 needs a value"; }
 pis_require() {
   [[ -x $PI_EXE ]] || pis_die "PixInsight not found at $PI_EXE (set PI_EXE)"
   command -v python3 >/dev/null || pis_die "python3 is required"
+}
+
+# Where a session or project script works, from DIR (its starting folder):
+#   inside an imaging session (NAME-sess-YYYYMMDD, or a folder in it): that session
+#   in a folder holding sessions (a project): that folder
+#   elsewhere: DIR itself
+# Sets scope_dir and scope_kind (session|project|folder).
+pis_find_scope() {
+  local d=$1 re='-sess-[0-9]{8}$'
+  while [[ $d != / && ! ${d##*/} =~ $re ]]; do d=$(dirname "$d"); done
+  if [[ ${d##*/} =~ $re ]]; then
+    scope_dir=$d scope_kind=session
+  elif compgen -G "$1/*-sess-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]/" >/dev/null; then
+    scope_dir=$1 scope_kind=project
+  else
+    scope_dir=$1 scope_kind=folder
+  fi
 }
 
 # Print the slot number of the first live PixInsight instance, or nothing.

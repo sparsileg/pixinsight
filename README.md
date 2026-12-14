@@ -13,6 +13,8 @@ if not.
 |---|---|
 | [`bin/pi-make-master.sh`](bin/pi-make-master.sh) | Builds a library master (bias, dark, dark flat) or an imaging session's master flat, and files it under a consistent name. |
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
+| [`bin/pi-subframes.sh`](bin/pi-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
+| [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
 
 ### pi-make-master.sh
@@ -70,6 +72,9 @@ Run `pi-make-master.sh --help` for all options.
 - [Choosing a pixel-rejection algorithm for calibration masters](docs/rejection-algorithm-analysis.md):
   a split-half comparison of no rejection, Winsorized sigma clipping, linear fit clipping and
   Generalized ESD on 60 real dark-flat subs.
+- [Frame selection and weighting: SubframeSelector or WBPP?](docs/frame-selection-analysis.md):
+  why WBPP ignores SSWEIGHT, a four-way integration test, and why `pi-subframes.sh` only rejects
+  gross failures and leaves weighting to WBPP.
 
 ## Requirements
 
@@ -88,6 +93,12 @@ Run `pi-make-master.sh --help` for all options.
    `BiasLibrary/`, `DarkLibrary/` and `DarkFlatsLibrary/` subfolders, under a folder per year.
    Every setting can also be given as an environment variable.
 3. If PixInsight isn't at `/opt/PixInsight`, set `PI_EXE` to its `PixInsight.sh` launcher.
+
+`pi-subframes.sh` and `pi-wbpp.sh` share the cosmetic correction settings in
+[`pjsr/cosmetic-correction.xpsm`](pjsr/cosmetic-correction.xpsm). WBPP takes cosmetic correction
+only as a process icon, so the settings are kept as one icon that both scripts use, which keeps the
+two passes in step ([why](docs/frame-selection-analysis.md#cosmetic-correction-settings-live-in-the-repository)).
+Set `PI_WBPP_ICONS` only to use your own icon file.
 
 To have jobs run in a PixInsight you can watch, start it in a numbered slot: `PixInsight.sh -n=1`.
 
