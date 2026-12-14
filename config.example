@@ -1,0 +1,24 @@
+# Pixinsight Scripts configuration. Copy to ~/.config/pixinsight-scripts/config and edit.
+# Plain bash VAR=value lines; environment variables of the same name take precedence.
+
+# PixInsight launcher script (Linux default shown).
+#PI_EXE=/opt/PixInsight/bin/PixInsight.sh
+
+# Folder holding the master libraries. pi-make-master.sh writes to <library>/<year>/.
+PI_LIBRARY_ROOT=/path/to/AstroLibrary
+
+# Individual libraries, if they're not the default subfolders of PI_LIBRARY_ROOT.
+#PI_BIAS_LIBRARY=$PI_LIBRARY_ROOT/BiasLibrary
+#PI_DARK_LIBRARY=$PI_LIBRARY_ROOT/DarkLibrary
+#PI_DARKFLAT_LIBRARY=$PI_LIBRARY_ROOT/DarkFlatsLibrary
+
+# pi-wbpp.sh and pi-subframes.sh: process icon file (.xpsm) with the CosmeticCorrection icon
+# (CC by default). The default, pjsr/cosmetic-correction.xpsm, detects hot pixels
+# automatically at 3 sigma; set this only to use your own settings.
+#PI_WBPP_ICONS=/path/to/icons.xpsm
+
+# pi-subframes.sh: to override the frames' SITELONG, the site's local midnight as a UTC hour.
+#PI_SITE_MIDNIGHT=5
+# pi-subframes.sh calibrates a few frames at a time into a work folder (about 1.5 GB for a
+# 9 MP colour camera), by default the session's results/.sfs-work; to use a faster disk:
+#PI_WORK_DIR=/path/to/scratch

@@ -1,0 +1,18 @@
+# Image data never goes in the repo
+*.fit
+*.fits
+*.fts
+*.xisf
+*.xosm
+*.pxiproject/
+
+# Local configuration and scratch output
+config
+/out/
+/tmp/
+tests/output/
+
+# Editors / OS
+*~
+.*.swp
+.DS_Store
