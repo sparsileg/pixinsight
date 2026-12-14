@@ -1,0 +1,13 @@
+# Pixinsight Scripts configuration. Copy to ~/.config/pixinsight-scripts/config and edit.
+# Plain bash VAR=value lines; environment variables of the same name take precedence.
+
+# PixInsight launcher script (Linux default shown).
+#PI_EXE=/opt/PixInsight/bin/PixInsight.sh
+
+# Folder holding the master libraries. make-master.sh writes to <library>/<year>/.
+PI_LIBRARY_ROOT=/path/to/AstroLibrary
+
+# Individual libraries, if they're not the default subfolders of PI_LIBRARY_ROOT.
+#PI_BIAS_LIBRARY=$PI_LIBRARY_ROOT/BiasLibrary
+#PI_DARK_LIBRARY=$PI_LIBRARY_ROOT/DarkLibrary
+#PI_DARKFLAT_LIBRARY=$PI_LIBRARY_ROOT/DarkFlatsLibrary
