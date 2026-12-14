@@ -16,3 +16,4 @@ tests/output/
 *~
 .*.swp
 .DS_Store
+__pycache__/

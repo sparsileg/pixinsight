@@ -1,0 +1,21 @@
+{
+ "about": "Seed of pi-wbpp.sh's timing model: seconds per light frame of 9 MP for each step, per master light and per run. pi-wbpp.sh starts from these values and keeps its learned model in PI_TIMINGS (default ~/.config/pixinsight-scripts/timings.json).",
+ "reference_megapixels": 9,
+ "pixinsight": null,
+ "wbpp": null,
+ "fast_runs_left": 0,
+ "steps": {
+  "calibration": {"value": 0.07, "samples": 0},
+  "cosmetic": {"value": 0.21, "samples": 0},
+  "debayer": {"value": 0.35, "samples": 0},
+  "measurement": {"value": 0.23, "samples": 0},
+  "registration": {"value": 0.39, "samples": 0},
+  "ln_reference": {"value": 0.24, "samples": 0},
+  "local_normalization": {"value": 0.73, "samples": 0},
+  "integration": {"value": 0.54, "samples": 0},
+  "drizzle": {"value": 0.53, "samples": 0},
+  "per_master": {"value": 15, "samples": 0},
+  "per_run": {"value": 30, "samples": 0}
+ },
+ "history": []
+}

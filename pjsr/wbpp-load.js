@@ -72,7 +72,8 @@ function groupsSummary(engine) {
          filter: g.filter, exposure: g.exposureTime, frames: g.fileItems.length,
          master: g.hasMaster === true,
          keywords: Object.keys(kw).map(function (k) { return k + "=" + kw[k]; }).join(" "),
-         cc: g.imageType == ImageType.Light ? (g.ccData.CCTemplate || "automatic") : ""
+         cc: g.imageType == ImageType.Light ? (g.ccData.CCTemplate || "automatic") : "",
+         cfa: g.isCFA === true
       };
    });
 }
@@ -83,6 +84,11 @@ runsInAutomationMode = function () { return true; };
 getTestFile = function () { return false; };
 parseCommandLineParameters = function (engine) {
    engine.parametersManager.setDefaultParameters();
+   // setDefaultParameters() turned automation mode off. Off, BPPmain's next step,
+   // importParameters(), loads the settings WBPP stored when it was last used in a window,
+   // its frame groups included, and those files would be added to ours (in a PixInsight
+   // with a window, which reads those settings). On, it starts from the defaults.
+   engine.automationMode = true;
    return { doPerform: CFG.mode == "run", dottedParams: {} };
 };
 parseFileParameters = function (engine) {
@@ -99,6 +105,7 @@ parseFileParameters = function (engine) {
       engine.groupingKeywordsEnabled = true;
       CFG.keywords.forEach(function (k) { engine.keywords.add(k, BPP.KeywordMode.PRE); });
 
+      engine.groupsManager.clear();   // only our files, whatever was loaded before
       loaded = { ok: true, added: 0, failed: [], groups: [] };
       CFG.files.forEach(function (path) {
          var r = engine.addFile(path);
@@ -106,14 +113,23 @@ parseFileParameters = function (engine) {
          else loaded.failed.push(path + ": " + r.message);
       });
       if (CFG.outputDir) engine.outputDirectory = CFG.outputDir;
-      loaded.drizzle = engine.groupsManager.groupsForMode(BPP.GroupingMode.POST).filter(function (g) {
+      var post = engine.groupsManager.groupsForMode(BPP.GroupingMode.POST).filter(function (g) {
          return g.imageType == ImageType.Light;
-      }).map(function (g) {
+      });
+      loaded.drizzle = post.map(function (g) {
          var d = g.drizzleData;
          return g.filter + " " + g.exposureTime + "s: " + (g.isDrizzleEnabled()
             ? "scale " + d.scale + ", drop shrink " + d.dropShrink + ", function " + (d.function == DrizzleIntegration.Kernel_Square ? "Square" : d.function) : "off");
       });
       loaded.groups = groupsSummary(engine);
+      // for pi-wbpp.sh's time estimate
+      var first = post.length ? post[0] : null;
+      loaded.estimate = {
+         width: first && first.size ? first.size.width : 0,
+         height: first && first.size ? first.size.height : 0,
+         localNormalization: engine.localNormalization === true,
+         post: post.map(function (g) { return { frames: g.fileItems.length, drizzle: g.isDrizzleEnabled() }; })
+      };
 
       if (CFG.mode == "gui") forceDrizzle = false;
       engine.parametersManager.saveSettings = function () {};   // keep the stored WBPP settings

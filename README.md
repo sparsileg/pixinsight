@@ -14,7 +14,7 @@ if not.
 | [`bin/pi-make-master.sh`](bin/pi-make-master.sh) | Builds a library master (bias, dark, dark flat) or an imaging session's master flat, and files it under a consistent name. |
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
 | [`bin/pi-subframes.sh`](bin/pi-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
-| [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. |
+| [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. Estimates how long the run will take, and learns from each run. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
 
 ### pi-make-master.sh
@@ -100,6 +100,15 @@ only as a process icon, so the settings are kept as one icon that both scripts u
 two passes in step ([why](docs/frame-selection-analysis.md#cosmetic-correction-settings-live-in-the-repository)).
 Set `PI_WBPP_ICONS` only to use your own icon file.
 
+`pi-wbpp.sh` estimates each run from a timing model: seconds per frame for each WBPP step,
+scaled by the frames' pixel count, plus a time per master and per run. It starts from the values
+in [`timings.example.json`](timings.example.json) and keeps what it learns in `PI_TIMINGS`
+(default `~/.config/pixinsight-scripts/timings.json`). After each headless run that succeeds it
+reads WBPP's log and blends the step times in (a moving average, so recent runs count most).
+It skips steps WBPP took from its execution cache and runs far off the estimate, and learns
+faster after a PixInsight or WBPP update. To teach it from logs of earlier runs:
+`pi-wbpp.sh --learn results/logs/*.log`.
+
 To have jobs run in a PixInsight you can watch, start it in a numbered slot: `PixInsight.sh -n=1`.
 
 ## Tests
@@ -112,7 +121,8 @@ These are end-to-end tests that run PixInsight headless and take a few minutes. 
 `pi-make-master.sh` on small synthetic FITS subs, and `pi-subframes.sh` and `pi-wbpp.sh` on
 synthetic sessions made by `tests/make-synthetic-session.py`. In those sessions one frame has
 clouds, one has trailed stars and one has a bright sky, and the tests check that each is rejected
-for the right reason and left out of WBPP.
+for the right reason and left out of WBPP. The timing model is tested on
+`tests/wbpp-sample.log`, a trimmed log of a real WBPP run.
 
 The bash scripts are kept clean under [ShellCheck](https://www.shellcheck.net/):
 

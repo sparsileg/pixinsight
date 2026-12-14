@@ -12,6 +12,7 @@ trap 'rm -rf "$work"' EXIT
 export PIS_CONFIG=/nonexistent          # ignore the user's config
 unset PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY PI_WBPP_ICONS \
   PI_SITE_MIDNIGHT PI_WORK_DIR
+export PI_TIMINGS=$work/timings.json
 
 pass=0 fail=0
 ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
@@ -221,6 +222,80 @@ check "wbpp: --no-reject loads them"    0 "light +20s +10 file" -- "$wb" -n --no
 sed -i '/_0005\.fit/d' "$list"
 check "wbpp: edited list restores a frame" 0 "not loading 2 frames rejected" -- "$wb" -n
 check "wbpp: CC icon from the repository" 0 "CC: CC"            -- "$wb" -n
+check "wbpp: estimate from the seed"    0 "Estimated time: .*seed values" -- "$wb" -n
+check "wbpp: estimate by step"          0 "Drizzle integration +[0-9]+ s" -- "$wb" -n -v
+
+# --- timing model (on a trimmed log of a real run: 241 frames of 9 MP, 2 masters) ---------
+tm=$here/../lib/wbpp-timings.py
+sample=$here/wbpp-sample.log
+step() {  # step MODEL STEP: print the step's value
+  python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["steps"][sys.argv[2]]["value"])' "$@"
+}
+# shellcheck disable=SC2016
+check "timings: parse a WBPP log"       0 '"local_normalization": \{\s*"seconds": 138' \
+  -- bash -c 'python3 -I "$1" parse "$2" | tr -d "\n"' _ "$tm" "$sample"
+# shellcheck disable=SC2016
+check "timings: the LN reference holds its integrations" 0 '"ln_reference": \{\s*"seconds": 45' \
+  -- bash -c 'python3 -I "$1" parse "$2" | tr -d "\n"' _ "$tm" "$sample"
+# shellcheck disable=SC2016
+check "timings: unfinished log refused" 2 "did not finish" \
+  -- bash -c 'head -n 50 "$2" >"$3" && python3 -I "$1" parse "$3"' _ "$tm" "$sample" "$work/cut.log"
+m1=$work/model1.json
+check "timings: learn"                  0 "learned from this run" -- "$wb" --learn "$sample"
+PI_TIMINGS=$m1 "$wb" --learn "$sample" 2>/dev/null
+# first sample replaces the seed: 138 s / 241 frames (9.05 MP) = 0.5696
+assert "timings: first run replaces the seed" "timings: first run" test "$(step "$m1" local_normalization)" = 0.5696
+# the per-run overhead needs the wall time; from a log alone the seed stays
+assert "timings: per-run seed kept without --wall" "timings: per-run" test "$(step "$m1" per_run)" = 30
+# a second run 20% slower moves the model 30% of the way: 0.5696 + 0.3 * 0.1139 = 0.6038
+python3 -I - "$sample" "$work/slow.log" <<'PY'
+import re, sys, datetime
+lines = open(sys.argv[1]).read().splitlines()
+t0 = None
+out = []
+for l in lines:
+    m = re.match(r"\[(.{19})\](.*)", l)
+    t = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+    t0 = t0 or t
+    t = t0 + (t - t0) * 1.2
+    body = m.group(2).replace("11:58.96", "14:22.75")
+    out.append("[" + t.strftime("%Y-%m-%d %H:%M:%S") + "]" + body)
+open(sys.argv[2], "w").write("\n".join(out) + "\n")
+PY
+PI_TIMINGS=$m1 python3 -I "$tm" learn "$m1" "$work/slow.log" --wall 900 2>/dev/null
+v=$(step "$m1" local_normalization)
+assert "timings: EWMA update ($v)" "timings: EWMA update ($v, wanted about 0.60)" \
+  python3 -c 'import sys; sys.exit(not 0.59 < float(sys.argv[1]) < 0.62)' "$v"
+assert "timings: per-run learned from --wall" "timings: per-run not learned" \
+  test "$(step "$m1" per_run)" != 30
+# a run three times slower (a machine that slept) is not learned
+python3 -I - "$sample" "$work/sleep.log" <<'PY'
+import re, sys, datetime
+lines = open(sys.argv[1]).read().splitlines()
+t0 = None
+out = []
+for l in lines:
+    m = re.match(r"\[(.{19})\](.*)", l)
+    t = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+    t0 = t0 or t
+    out.append("[" + (t0 + (t - t0) * 4).strftime("%Y-%m-%d %H:%M:%S") + "]" + m.group(2))
+open(sys.argv[2], "w").write("\n".join(out) + "\n")
+PY
+check "timings: far-off run not learned" 0 "not learned, the run took" \
+  -- python3 -I "$tm" learn "$m1" "$work/sleep.log"
+assert "timings: model unchanged by it" "timings: model changed by a far-off run" test "$(step "$m1" local_normalization)" = "$v"
+# a new PixInsight version learns faster
+sed 's/PixInsight Core 1.9.6/PixInsight Core 1.9.7/' "$work/sleep.log" >"$work/newpi.log"
+check "timings: version change noticed" 0 "1.9.6.*-> PixInsight 1.9.7.*learning faster" \
+  -- python3 -I "$tm" learn "$m1" "$work/newpi.log"
+# a step WBPP took from its execution cache is not learned
+awk '{print} /Begin cosmetic/ && !d++ {print "[2026-12-14 11:16:20] Cosmetic Correction: all 73 files are cached, execution is skipped."}' \
+  "$sample" >"$work/cached.log"
+check "timings: cached step not learned" 0 "execution cache not learned: Cosmetic correction" \
+  -- python3 -I "$tm" learn "$m1" "$work/cached.log"
+# shellcheck disable=SC2016
+check "timings: failed run not learned" 0 "did not succeed" \
+  -- bash -c 'echo "{\"ok\": false}" >"$3" && python3 -I "$1" learn "$2" "$4" --result "$3"' _ "$tm" "$m1" "$work/r.json" "$sample"
 
 echo; echo "$pass passed, $fail failed"
 ((fail == 0))
