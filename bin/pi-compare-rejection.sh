@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# compare-rejection.sh — compare ImageIntegration pixel-rejection algorithms on a set of
+# pi-compare-rejection.sh — compare ImageIntegration pixel-rejection algorithms on a set of
 # calibration subs (bias, darks or dark flats) and report which gives the best master.
 #
 # Integrates the subs with no rejection, Winsorized sigma clipping (4/3), linear fit
@@ -7,7 +7,7 @@
 # halves, then measures each master's random noise, leftover outliers and bias from the
 # difference of the two half-masters. Method: docs/rejection-algorithm-analysis.md.
 #
-# Usage: compare-rejection.sh -o OUTDIR [options] [SUBS_DIR]
+# Usage: pi-compare-rejection.sh -o OUTDIR [options] [SUBS_DIR]
 #   SUBS_DIR            folder of subs (default: current folder); at least 14 subs
 #   -o, --outdir DIR    where to write compare.json, the masters and rejection maps (required)
 #       --live          run in the open PixInsight (fail if none is running)

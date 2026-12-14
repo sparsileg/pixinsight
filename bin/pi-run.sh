@@ -37,5 +37,5 @@ if ((${#args[@]} == 2)); then
 elif [[ -n $slot ]]; then
   "$PI_EXE" -x="$slot:$script"
 else
-  timeout "$timeout" "$PI_EXE" -n --automation-mode --no-startup-scripts -r="$script" --force-exit
+  QT_QPA_PLATFORM=offscreen timeout "$timeout" "$PI_EXE" -n --automation-mode --no-startup-scripts -r="$script" --force-exit
 fi

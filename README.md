@@ -11,15 +11,15 @@ if not.
 
 | Tool | What it does |
 |---|---|
-| [`bin/make-master.sh`](bin/make-master.sh) | Builds a bias, dark or dark-flat master from the subs in the current folder and files it in your master library under a consistent name. |
-| [`bin/compare-rejection.sh`](bin/compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
+| [`bin/pi-make-master.sh`](bin/pi-make-master.sh) | Builds a library master (bias, dark, dark flat) or an imaging session's master flat, and files it under a consistent name. |
+| [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
 
-### make-master.sh
+### pi-make-master.sh
 
 ```
 cd /path/to/dark-flat-subs
-make-master.sh -t darkflat -y 2027          # or -t bias / -t dark; add -n for a dry run
+pi-make-master.sh -t darkflat -y 2027          # or -t bias / -t dark; add -n for a dry run
 ```
 
 - **Naming:** `MasterDarkFlat_2027_533MC_gain100_0.5s_-10C.xisf`, i.e.
@@ -35,7 +35,24 @@ make-master.sh -t darkflat -y 2027          # or -t bias / -t dark; add -n for a
 - **Header:** the master gets `IMAGETYP` `Master Bias` or `Master Dark`, so WBPP recognizes it, plus
   `NCOMBINE` and the subs' acquisition keywords.
 
-Run `make-master.sh --help` for all options.
+#### Session master flats
+
+```
+cd /path/to/Target/Target-filter-sess-20261208     # or its flats/ folder
+pi-make-master.sh                                     # add -n for a dry run
+```
+
+- **Folders:** the session folder's name ends in `-sess-YYYYMMDD`; `flats/` and `masters/` sit
+  directly in it, or under `data/`. Parent folders don't matter.
+- **Calibration:** each flat has the matching master dark flat from the library subtracted. If none
+  matches, the master bias in the session's `masters/` is used instead, with a warning.
+- **Integration:** multiplicative normalization with equalize-fluxes rejection normalization.
+- **Output:** `masters/MasterFlat_FILTER_<filter>_<date>.xisf`, with the filter from the `FILTER`
+  header and the date from the session folder.
+- **Elsewhere:** if the session, its `masters/` or the library folder can't be found, the master
+  goes in the folder you ran the script from.
+
+Run `pi-make-master.sh --help` for all options.
 
 ## Documentation
 
@@ -53,7 +70,8 @@ Run `make-master.sh --help` for all options.
 
 ## Setup
 
-1. Clone the repository; the scripts can be run from `bin/` or linked into your `PATH`.
+1. Clone the repository and run `./install.sh`, which links the scripts into `~/.local/bin` (or the
+   folder you give it) so they run from anywhere.
 2. Copy [`config.example`](config.example) to `~/.config/pixinsight-scripts/config` and set
    `PI_LIBRARY_ROOT` to the folder holding your master libraries. By default masters go to its
    `BiasLibrary/`, `DarkLibrary/` and `DarkFlatsLibrary/` subfolders, under a folder per year.
@@ -68,8 +86,8 @@ To have jobs run in a PixInsight you can watch, start it in a numbered slot: `Pi
 tests/run-tests.sh
 ```
 
-These are end-to-end tests of `make-master.sh` on small synthetic FITS subs. They run PixInsight
-headless and take about a minute.
+These are end-to-end tests of `pi-make-master.sh` on small synthetic FITS subs. They run PixInsight
+headless and take a couple of minutes.
 
 ## License
 

@@ -1,4 +1,4 @@
-// compare-rejection.js — body of the PixInsight (PJSR) script run by bin/compare-rejection.sh.
+// compare-rejection.js — body of the PixInsight (PJSR) script run by bin/pi-compare-rejection.sh.
 // Compares pixel-rejection algorithms for a calibration stack (no normalization, equal weights)
 // with an odd/even split-half test; see docs/rejection-algorithm-analysis.md for the method.
 // Not runnable on its own: the wrapper prepends

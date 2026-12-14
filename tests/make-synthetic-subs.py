@@ -3,7 +3,8 @@
 
 Usage: make-synthetic-subs.py OUTDIR COUNT [--type Dark|Bias|Flat] [--exposure S]
                               [--odd-gain N]   (give the first sub a different GAIN)
-Pixels: Gaussian around 2800 ADU (sigma 12) plus 0.2% outliers at 60000 ADU.
+                              [--level ADU] [--filter NAME]
+Pixels: Gaussian around --level ADU (default 2800) (sigma 12) plus 0.2% outliers at 60000 ADU.
 """
 import argparse, os, random, struct
 
@@ -23,6 +24,7 @@ def main():
     ap.add_argument("outdir"); ap.add_argument("count", type=int)
     ap.add_argument("--type", default="Dark"); ap.add_argument("--exposure", type=float, default=0.5)
     ap.add_argument("--odd-gain", type=int)
+    ap.add_argument("--level", type=float, default=2800); ap.add_argument("--filter")
     a = ap.parse_args()
     os.makedirs(a.outdir, exist_ok=True)
     rnd = random.Random(42)
@@ -37,11 +39,13 @@ def main():
                  card("DATE-OBS", "2026-12-09T03:03:%02d" % (i % 60)),
                  card("INSTRUME", "ZWO ASI533MC Pro"), card("BAYERPAT", "RGGB"), card("GAIN", gain),
                  "END".ljust(80)]
+        if a.filter:
+            cards.insert(-1, card("FILTER", a.filter))
         hdr = "".join(cards).encode()
         hdr += b" " * (-len(hdr) % 2880)
         px = []
         for _ in range(W * H):
-            v = 60000 if rnd.random() < 0.002 else int(rnd.gauss(2800, 12))
+            v = 60000 if rnd.random() < 0.002 else int(rnd.gauss(a.level, 12))
             px.append(v - 32768)
         data = struct.pack(">%dh" % len(px), *px)
         data += b"\0" * (-len(data) % 2880)

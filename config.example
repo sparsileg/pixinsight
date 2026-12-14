@@ -4,7 +4,7 @@
 # PixInsight launcher script (Linux default shown).
 #PI_EXE=/opt/PixInsight/bin/PixInsight.sh
 
-# Folder holding the master libraries. make-master.sh writes to <library>/<year>/.
+# Folder holding the master libraries. pi-make-master.sh writes to <library>/<year>/.
 PI_LIBRARY_ROOT=/path/to/AstroLibrary
 
 # Individual libraries, if they're not the default subfolders of PI_LIBRARY_ROOT.

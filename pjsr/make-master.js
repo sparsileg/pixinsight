@@ -1,7 +1,8 @@
-// make-master.js — body of the PixInsight (PJSR) script run by bin/make-master.sh.
+// make-master.js — body of the PixInsight (PJSR) script run by bin/pi-make-master.sh.
 // Not runnable on its own: the wrapper prepends a line defining CFG:
-//   var CFG = { type: "bias"|"dark"|"darkflat", dir, outDir, year, dryRun, live, resultPath };
-// It validates the subs, integrates them with ImageIntegration, saves the master, and writes
+//   var CFG = { type: "bias"|"dark"|"darkflat"|"flat", dir, outDir, year, dryRun, live, resultPath };
+// and for flats also { date, darkFlatLibrary, sessionMasters, workDir }.
+// It validates the subs (and calibrates flats), integrates them with ImageIntegration, saves the master, and writes
 // a JSON result to CFG.resultPath for the wrapper to report.
 
 #include <pjsr/DataType.jsh>
@@ -15,7 +16,9 @@ var TYPES = {
                masterType: "'Master Dark'", masterComment: "Master dark", needsExposure: true },
    darkflat: { prefix: "MasterDarkFlat", subType: /dark/i, label: "dark",
                masterType: "'Master Dark'", masterComment: "Master dark flat (dark for flats)",
-               needsExposure: true }
+               needsExposure: true },
+   flat:     { prefix: "MasterFlat",     subType: /flat/i, label: "flat",
+               masterType: "'Master Flat'", masterComment: "Master flat", needsExposure: true }
 };
 var T = TYPES[CFG.type];
 
@@ -68,10 +71,109 @@ function num(kw, names) {
 }
 
 function fmtExposure(s) { return parseFloat(s.toFixed(3)).toString() + "s"; }
+// Night of a sub, for flats outside a session folder: the local time stamp in the file name
+// if there is one, else the (UTC) DATE-OBS.
+function dateOf(sub) {
+   var m = /_(\d{8})-\d{6}_/.exec(File.extractName(sub.path));
+   if (m) return m[1];
+   var k = sub.raw["DATE-OBS"];
+   m = k && /(\d{4})-(\d\d)-(\d\d)/.exec(k.value);
+   if (!m) throw new Error("no date for the master flat: no DATE-OBS in " + sub.path);
+   return m[1] + m[2] + m[3];
+}
+
 function fmtTemp(t) { var r = Math.round(t); return (r === 0 ? 0 : r) + "C"; }
 function sensorOf(instr) {
    var m = /ASI\s*(\d+[A-Z]*)/i.exec(instr);
    return m ? m[1].toUpperCase() : instr.replace(/[^A-Za-z0-9]/g, "");
+}
+
+// Does a master's header agree with the flats? Returns "" if so, else the first difference.
+// With strict, every value must be present; otherwise absent values are accepted.
+function mismatch(h, s, strict) {
+   var kw = h.kw;
+   var checks = [
+      ["GAIN", num(kw, ["GAIN"]), s.gain], ["OFFSET", num(kw, ["OFFSET"]), s.offset],
+      ["XBINNING", num(kw, ["XBINNING", "CCDXBIN"]), s.xbin],
+      ["YBINNING", num(kw, ["YBINNING", "CCDYBIN"]), s.ybin]];
+   if (strict)
+      checks.push(["EXPTIME", num(kw, ["EXPTIME", "EXPOSURE"]), s.exp],
+                  ["SET-TEMP", num(kw, ["SET-TEMP", "SET_TEMP"]), s.temp]);
+   if (h.width != s.w || h.height != s.h) return "size";
+   if (kw["INSTRUME"] ? kw["INSTRUME"] != s.instr : strict) return "INSTRUME";
+   for (var i = 0; i < checks.length; ++i) {
+      var k = checks[i][0], have = checks[i][1], want = checks[i][2];
+      if (have === undefined || want === undefined) { if (strict && have !== want) return k; }
+      else if (Math.abs(have - want) > 0.001) return k;
+   }
+   return "";
+}
+
+function subfolders(dir) {
+   var out = [], f = new FileFind;
+   if (f.begin(dir + "/*"))
+      do { if (f.isDirectory && f.name != "." && f.name != "..") out.push(dir + "/" + f.name); }
+      while (f.next());
+   return out;
+}
+
+// A matching master dark flat from the library (newest year first); failing that, the
+// master bias in the session's masters folder (the current folder if there is none).
+function findFlatCalibration(s, warnings) {
+   var dirs = [];
+   if (CFG.darkFlatLibrary) {
+      dirs = subfolders(CFG.darkFlatLibrary).sort().reverse();
+      dirs.push(CFG.darkFlatLibrary);
+   }
+   for (var i = 0; i < dirs.length; ++i) {
+      var found = listSubs(dirs[i]).reverse().filter(function (p) {
+         var h = readHeader(p);
+         return /master\s*dark/i.test(h.kw["IMAGETYP"] || "") && mismatch(h, s, true) === "";
+      });
+      if (found.length) return { path: found[0], kind: "master dark flat" };
+   }
+   var why = "no master dark flat in " + (CFG.darkFlatLibrary || "(no library)") + " matches gain " + s.gain +
+             ", offset " + s.offset + ", " + s.exp + "s, " + s.temp + "C";
+   var rejected = [];
+   var bias = listSubs(CFG.sessionMasters).filter(function (p) {
+      if (!/^master_?bias/i.test(File.extractName(p))) return false;
+      var d = mismatch(readHeader(p), s, false);
+      if (d) rejected.push(File.extractNameAndExtension(p) + " (" + d + " differs)");
+      return !d;
+   });
+   if (bias.length > 1)
+      throw new Error(why + ", and several master biases fit in " + CFG.sessionMasters);
+   if (!bias.length)
+      throw new Error(why + ", and there is no usable master bias in " + CFG.sessionMasters +
+                      (rejected.length ? ": " + rejected.join(", ") : ""));
+   warnings.push(why + "; FALLING BACK to a master bias");
+   return { path: bias[0], kind: "master bias (fallback)" };
+}
+
+// Subtract the master from every flat; returns the calibrated files, written to CFG.workDir.
+function calibrateFlats(subs, master) {
+   var C = new ImageCalibration;
+   C.targetFrames = subs.map(function (x) { return [true, x.path]; });
+   C.enableCFA = true;
+   C.masterBiasEnabled = true;
+   C.masterBiasPath = master;
+   C.masterDarkEnabled = false;
+   C.masterFlatEnabled = false;
+   C.outputDirectory = CFG.workDir;
+   C.outputExtension = ".xisf";
+   C.outputPostfix = "_c";
+   C.outputSampleFormat = ImageCalibration.prototype.f32;
+   C.outputPedestal = 0;
+   C.evaluateNoise = false;
+   C.evaluateSignal = false;
+   C.overwriteExistingFiles = true;
+   C.noGUIMessages = true;
+   log("calibrating " + subs.length + " flats with " + master);
+   if (!C.executeGlobal()) throw new Error("ImageCalibration failed (see the PixInsight console)");
+   var out = searchDirectory(CFG.workDir + "/*_c.xisf", false).sort();
+   if (out.length != subs.length)
+      throw new Error("calibrated " + out.length + " of " + subs.length + " flats");
+   return out;
 }
 
 function main() {
@@ -80,7 +182,9 @@ function main() {
    try {
       if (CFG.live) Console.show();
       log("folder: " + CFG.dir);
-      var files = listSubs(CFG.dir);
+      var files = listSubs(CFG.dir).filter(function (p) {
+         return !/^master/i.test(File.extractName(p));
+      });
       if (files.length < 3) throw new Error("need at least 3 subs, found " + files.length);
       log("reading headers of " + files.length + " subs");
 
@@ -98,19 +202,22 @@ function main() {
             exp: num(kw, ["EXPTIME", "EXPOSURE"]),
             setTemp: num(kw, ["SET-TEMP", "SET_TEMP"]), ccdTemp: num(kw, ["CCD-TEMP", "CCD_TEMP"]),
             xbin: num(kw, ["XBINNING", "CCDXBIN"]), ybin: num(kw, ["YBINNING", "CCDYBIN"]),
-            bayer: kw["BAYERPAT"] || "", w: h.width, h: h.height, ch: h.channels
+            bayer: kw["BAYERPAT"] || "", w: h.width, h: h.height, ch: h.channels,
+            filter: kw["FILTER"] || ""
          };
          var missing = [];
          if (!s.instr) missing.push("INSTRUME");
          if (s.gain === undefined) missing.push("GAIN");
          if (T.needsExposure && s.exp === undefined) missing.push("EXPTIME/EXPOSURE");
          if (s.setTemp === undefined && s.ccdTemp === undefined) missing.push("SET-TEMP/CCD-TEMP");
+         if (CFG.type == "flat" && !s.filter) missing.push("FILTER");
          if (missing.length) { problems.push(name + ": missing " + missing.join(", ")); return; }
          s.temp = s.setTemp !== undefined ? s.setTemp : Math.round(s.ccdTemp);
          if (s.ccdTemp !== undefined) ccdTemps.push(s.ccdTemp);
          var sig = "camera=" + s.instr + " gain=" + s.gain + " offset=" + s.offset + " exp=" + s.exp +
                    "s temp=" + s.temp + "C bin=" + s.xbin + "x" + s.ybin + " size=" + s.w + "x" + s.h +
                    "x" + s.ch + " bayer=" + s.bayer;
+         if (CFG.type == "flat") sig += " filter=" + s.filter;
          (groups[sig] = groups[sig] || []).push(name);
          subs.push({ path: p, s: s, raw: h.raw });
       });
@@ -133,9 +240,15 @@ function main() {
       }
 
       // --- Name and output path -----------------------------------------------
-      var parts = [T.prefix, CFG.year, sensorOf(s0.instr), "gain" + Math.round(s0.gain)];
-      if (T.needsExposure) parts.push(fmtExposure(s0.exp));
-      parts.push(fmtTemp(s0.temp));
+      var flat = CFG.type == "flat", parts;
+      if (flat)
+         parts = [T.prefix, "FILTER", s0.filter.replace(/[^A-Za-z0-9-]/g, "-"),
+                  CFG.date || dateOf(subs[0])];
+      else {
+         parts = [T.prefix, CFG.year, sensorOf(s0.instr), "gain" + Math.round(s0.gain)];
+         if (T.needsExposure) parts.push(fmtExposure(s0.exp));
+         parts.push(fmtTemp(s0.temp));
+      }
       var name = parts.join("_") + ".xisf";
       var outPath = CFG.outDir + "/" + name;
       res.name = name; res.path = outPath; res.n = n; res.signature = sigs[0];
@@ -150,16 +263,24 @@ function main() {
       log("master: " + outPath);
       log("rejection: " + res.rejection);
 
+      var cal = null;
+      if (flat) {
+         cal = findFlatCalibration(s0, res.warnings);
+         res.calibration = cal.kind + ": " + cal.path;
+         log("calibration: " + res.calibration);
+      }
+
       if (CFG.dryRun) { res.ok = true; res.dryRun = true; return res; }
 
       // --- Integrate -----------------------------------------------------------
       P = new ImageIntegration;
-      P.images = subs.map(function (x) { return [true, x.path, "", ""]; });
+      var inputs = flat ? calibrateFlats(subs, cal.path) : subs.map(function (x) { return x.path; });
+      P.images = inputs.map(function (p) { return [true, p, "", ""]; });
       P.combination = II.Average;
       P.weightMode = II.DontCare;
-      P.normalization = II.NoNormalization;
+      P.normalization = flat ? II.Multiplicative : II.NoNormalization;
       P.rejection = rej.alg;
-      P.rejectionNormalization = II.NoRejectionNormalization;
+      P.rejectionNormalization = flat ? II.EqualizeFluxes : II.NoRejectionNormalization;
       if (rej.alg == II.PercentileClip)  { P.pcClipLow = rej.lo;    P.pcClipHigh = rej.hi; }
       else                               { P.sigmaLow = rej.lo;     P.sigmaHigh = rej.hi; }
       P.clipLow = true;           P.clipHigh = true;
@@ -177,7 +298,7 @@ function main() {
       P.evaluateSNR = false;
       P.closePreviousImages = false;
       P.autoMemorySize = true;
-      P.useCache = true;
+      P.useCache = !flat;   // calibrated flats are temporary
       P.noGUIMessages = true;
       P.showImages = CFG.live;
       log("integrating...");
@@ -189,7 +310,7 @@ function main() {
       // --- Header: keep ImageIntegration's keywords, add the acquisition ones --
       var own = ["IMAGETYP", "NCOMBINE", "CCD-TEMP"];
       var carry = ["INSTRUME", "GAIN", "OFFSET", "EGAIN", "EXPTIME", "EXPOSURE", "SET-TEMP",
-                   "XBINNING", "YBINNING", "XPIXSZ", "YPIXSZ", "BAYERPAT", "CREATOR", "DATE-OBS"];
+                   "FILTER", "FOCALLEN", "TELESCOP", "XBINNING", "YBINNING", "XPIXSZ", "YPIXSZ", "BAYERPAT", "CREATOR", "DATE-OBS"];
       var r0 = subs[0].raw;
       var present = carry.filter(function (k) { return k in r0; });
       var kws = w.keywords.filter(function (k) {
@@ -206,6 +327,9 @@ function main() {
          var o = r0[k];
          kws.push(new FITSKeyword(o.name.trim(), o.value, o.comment));
       });
+      if (cal)
+         kws.push(new FITSKeyword("HISTORY", "",
+                  "Flats calibrated with " + File.extractNameAndExtension(cal.path)));
       w.keywords = kws;
 
       if (!w.saveAs(outPath, false, false, false, false))

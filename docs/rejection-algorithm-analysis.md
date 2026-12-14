@@ -12,7 +12,7 @@ default settings, linear fit clipping rejected almost nothing on this data and l
 no rejection at all.
 
 The result matches the rule built into WBPP in this PixInsight version, which always uses Winsorized
-sigma clipping for bias and dark frames. `bin/make-master.sh` now uses that rule for bias, dark and
+sigma clipping for bias and dark frames. `bin/pi-make-master.sh` now uses that rule for bias, dark and
 dark-flat masters: percentile clipping for 6 frames or fewer, Winsorized sigma clipping (4/3) from
 7 frames up.
 
@@ -84,7 +84,7 @@ Every statistic was computed in PixInsight's JavaScript engine (PJSR) on 32-bit 
   comes from non-Gaussian behaviour.
 - **Bias:** mean of (full master − no-rejection full master), both plain and clipped.
 
-The analysis is `bin/compare-rejection.sh`, which runs `pjsr/compare-rejection.js`.
+The analysis is `bin/pi-compare-rejection.sh`, which runs `pjsr/compare-rejection.js`.
 
 ## Results
 
@@ -152,7 +152,7 @@ Winsorized sigma clipping (4/3) for calibration masters, as WBPP does for bias a
 | 6 or fewer | Percentile clipping (low 0.2, high 0.1) |
 | 7 or more | Winsorized sigma clipping (σ low 4, σ high 3) |
 
-Implemented in `bin/make-master.sh` for `--type bias|dark|darkflat`.
+Implemented in `bin/pi-make-master.sh` for `--type bias|dark|darkflat`.
 
 ## Limitations
 
@@ -181,7 +181,7 @@ The first attempt at the analysis gave unusable numbers, for two reasons worth r
 Run the comparison on any folder of calibration subs (at least 14). It only reads the subs:
 
 ```
-bin/compare-rejection.sh -o <output folder> <subs folder>
+bin/pi-compare-rejection.sh -o <output folder> <subs folder>
 ```
 
 It runs in the open PixInsight if there is one, otherwise headless, and takes about a minute for

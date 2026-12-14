@@ -63,7 +63,7 @@ print("var CFG = " + json.dumps(d) + ";")' "$@"
 
 # Run a PJSR script and wait for the JSON result it writes.
 #   pis_run_pjsr SCRIPT RESULT TIMEOUT_S SLOT LOG
-# SLOT empty = new hidden instance. Returns 0 when RESULT exists, 3 on timeout or failure.
+# SLOT empty = new hidden instance (Qt "offscreen" platform, so that no window appears). Returns 0 when RESULT exists, 3 on timeout or failure.
 pis_run_pjsr() {
   local js=$1 result=$2 timeout=$3 slot=$4 log=$5 i
   rm -f "$result"
@@ -78,7 +78,7 @@ pis_run_pjsr() {
     return 3
   fi
   echo "Running PixInsight headless..." >&2
-  timeout "$timeout" "$PI_EXE" -n --automation-mode --no-startup-scripts -r="$js" --force-exit >"$log" 2>&1 || true
+  QT_QPA_PLATFORM=offscreen timeout "$timeout" "$PI_EXE" -n --automation-mode --no-startup-scripts -r="$js" --force-exit >"$log" 2>&1 || true
   [[ -s $result ]] && return 0
   echo "error: PixInsight produced no result; its output:" >&2
   cat "$log" >&2
