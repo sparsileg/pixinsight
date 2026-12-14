@@ -12,6 +12,9 @@
 #   -g, --gui            open WBPP in a PixInsight window with the files loaded; press Run there
 #   -n, --dry-run        load the files headless, print the groups and exit
 #       --timeout SEC    stop PixInsight after SEC seconds (default: no limit)
+#   -v, --verbose        show the time estimate step by step
+#       --no-learn       don't learn step times from this run (an unusual run)
+#       --learn LOG...   learn step times from finished WBPP logs, then exit
 #   -h, --help
 #
 # WBPP runs headless with its default settings, except:
@@ -27,6 +30,12 @@
 # holds a master flat, the flats/ folder beside it. Nor are the frames listed in a session's
 # analysis/rejected_*.txt (written by pi-subframes.sh), unless --no-reject is given.
 #
+# Once the files are loaded it prints how long the run should take, from a timing model
+# (PI_TIMINGS, default ~/.config/pixinsight-scripts/timings.json; seeded from the repository's
+# timings.example.json). After a headless run that succeeds, it learns each step's time from
+# WBPP's log, so the estimates follow your computer and PixInsight version. While it runs,
+# the progress bar follows the estimate.
+#
 # Exit codes: 0 ok, 1 usage/environment error, 2 some files or WBPP steps failed, 3 no result.
 
 set -euo pipefail
@@ -37,6 +46,7 @@ pis_load_config
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
 icons=$PI_WBPP_ICONS template=CC output="" all=false reject=true mode=run timeout=0 args=()
+verbose=() learn=true started=""
 while (($#)); do
   case "$1" in
     -i|--icons)    pis_need_value "$@"; icons=$2; shift 2 ;;
@@ -47,11 +57,21 @@ while (($#)); do
     -g|--gui)      mode=gui; shift ;;
     -n|--dry-run)  mode=check; shift ;;
     --timeout)     pis_need_value "$@"; timeout=$2; shift 2 ;;
+    -v|--verbose)  verbose=(--verbose); shift ;;
+    --no-learn)    learn=false; shift ;;
+    --learn)       mode=learn; shift ;;
     -h|--help)     usage; exit 0 ;;
     -*)            usage >&2; pis_die "unknown option: $1" ;;
     *)             args+=("$1"); shift ;;
   esac
 done
+timings=$PIS_ROOT/lib/wbpp-timings.py
+if [[ $mode == learn ]]; then
+  ((${#args[@]})) || pis_die "--learn wants WBPP log files"
+  code=0
+  for f in "${args[@]}"; do python3 -I "$timings" learn "$PI_TIMINGS" "$f" || code=2; done
+  exit "$code"
+fi
 ((${#args[@]} <= 1)) || { usage >&2; exit 1; }
 [[ $timeout =~ ^[0-9]+$ ]] || pis_die "--timeout wants whole seconds: $timeout"
 [[ -f $icons ]] || pis_die "no such icon file: $icons"
@@ -154,11 +174,14 @@ PY
 }
 
 # --- run ----------------------------------------------------------------------
+# A headless WBPP creates its output folder, but its window refuses to run without one.
+[[ $mode == check ]] || mkdir -p "$output" || pis_die "cannot create the output folder: $output"
 if [[ $mode == gui ]]; then
   echo "Starting PixInsight..." >&2
   setsid "$PI_EXE" -n -r="$tmp/start.scp" >"$log" 2>&1 </dev/null &
   pid=$!
 else
+  started=$(date +%s)
   limit=()
   ((timeout > 0)) && limit=(timeout "$timeout")
   QT_QPA_PLATFORM=offscreen "${limit[@]}" "$PI_EXE" -n --automation-mode --no-startup-scripts \
@@ -175,16 +198,29 @@ if [[ ! -s $loaded ]]; then
 fi
 code=0
 print_groups "$loaded" || code=$?
+# The estimate; it never stops the run.
+at=()
+[[ $mode == run ]] && at=(--start "$started")
+estimate=$(python3 -I "$timings" estimate "$PI_TIMINGS" "$loaded" "${verbose[@]}" "${at[@]}") || estimate=""
+[[ $estimate =~ ^[0-9]+$ ]] || estimate=""
 case $mode in
   gui)   echo "WBPP is open in PixInsight; check the groups and press Run." >&2; exit "$code" ;;
   check) exit "$code" ;;   # the exit trap stops PixInsight
 esac
 
-# Run: a progress bar when on a terminal, else PixInsight's console output.
+# Run: a progress bar when on a terminal, else PixInsight's console output. With an
+# estimate the bar follows the time, else WBPP's steps.
 if pis_want_progress; then
-  spin="|/-\\" n=0 pct=0 label="starting WBPP"
+  spin="|/-\\" n=0 pct=0 label="starting WBPP" step=""
   while kill -0 "$pid" 2>/dev/null; do
-    if [[ -s $progress ]] && read -r p l <"$progress" && [[ $p =~ ^[0-9]+$ ]]; then pct=$p label=$l; fi
+    if [[ -s $progress ]] && read -r p l <"$progress" && [[ $p =~ ^[0-9]+$ ]]; then pct=$p step=$l label=$l; fi
+    if [[ -n $estimate ]] && ((estimate > 0)); then
+      elapsed=$(($(date +%s) - started)) left=$((estimate - elapsed))
+      pct=$((elapsed * 100 / estimate)); ((pct > 99)) && pct=99
+      if ((left > 0)); then label="${step:-starting WBPP} (about $(((left + 59) / 60)) min left)"
+      else label="${step:-starting WBPP} (past the estimate)"
+      fi
+    fi
     pis_draw_progress "$pct" "$label" "${spin:n++%4:1}"
     sleep 0.2
   done
@@ -194,11 +230,19 @@ else
 fi
 wait "$pid" 2>/dev/null || true
 pid=""
+wall=$(($(date +%s) - started))
 
 if [[ ! -s $result ]]; then
   echo "error: no result from PixInsight; the end of its output ($log is removed on exit):" >&2
   tail -n 40 "$log" >&2
   exit 3
+fi
+# Learn the step times; never fails the run.
+if $learn; then
+  wlog=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("log", ""))' "$result" 2>/dev/null) || wlog=""
+  if [[ -f $wlog ]]; then
+    python3 -I "$timings" learn "$PI_TIMINGS" "$wlog" --wall "$wall" --result "$result" || true
+  fi
 fi
 python3 -I - "$result" "$mode" "$code" <<'PY'
 import json, sys
