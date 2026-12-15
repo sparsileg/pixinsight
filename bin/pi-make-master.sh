@@ -103,8 +103,9 @@ list_subs() {
 if [[ -z $type ]]; then
   list_subs "$(pwd -P)"
   if [[ -n $session ]]; then type=flat
-  elif ((${#subs[@]})) && head -c 65536 "${subs[0]}" |
-         grep -aqiE "IMAGETYP *= *'Flat|name=\"IMAGETYP\" value=\"'?Flat"; then type=flat
+  # (not head | grep -q: grep stopping early can kill head with SIGPIPE, failing the pipe)
+  elif ((${#subs[@]})) &&
+       grep -aqiE "IMAGETYP *= *'Flat|name=\"IMAGETYP\" value=\"'?Flat" < <(head -c 65536 "${subs[0]}"); then type=flat
   fi
 fi
 
