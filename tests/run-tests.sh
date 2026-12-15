@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run-tests.sh — end-to-end tests for bin/pi-make-master.sh (on synthetic subs), pi-run.sh,
-# pi-reject-subframes.sh and pi-wbpp.sh (on synthetic sessions), and pi-archive.sh.
+# pi-reject-subframes.sh and pi-wbpp.sh (on synthetic sessions), pi-archive.sh and
+# pi-restore-archive.sh (on a synthetic project).
 # Needs PixInsight (runs it headless) and python3. Takes a couple of minutes.
 # Usage: tests/run-tests.sh
 
@@ -442,11 +443,66 @@ assert "archive: updated copies match" "archive: updated copies differ" bash -c 
 export XDG_RUNTIME_DIR=$work/run
 mkdir -p "$XDG_RUNTIME_DIR"
 lockf=$XDG_RUNTIME_DIR/pi-archive-$(printf '%s' M99-Test | sha256sum | cut -c1-16).lock
-check "archive: second run refused"      1 "another pi-archive.sh run for project M99-Test" \
+check "archive: second run refused"      1 "another pi-archive.sh or pi-restore-archive.sh run for project M99-Test" \
   -- flock "$lockf" "$ar" -o "$arch" "$proj"
-check "archive: --verify refused too"    1 "another pi-archive.sh run" -- flock "$lockf" "$ar" --verify -o "$arch" "$proj"
+check "archive: --verify refused too"    1 "another pi-archive.sh or pi-restore-archive.sh run" -- flock "$lockf" "$ar" --verify -o "$arch" "$proj"
 check "archive: dry run takes no lock"   0 "Already compressed"    -- flock "$lockf" "$ar" -n -o "$arch" "$proj"
 check "archive: lock let go at exit"     0 "Verified: all"         -- "$ar" --verify -o "$arch" "$proj"
+
+# --- pi-restore-archive.sh --------------------------------------------------------
+rs=$here/../bin/pi-restore-archive.sh
+export PI_ARCHIVE_DIR=$arch PI_BACKUP_DIR=$bu PI_B2_REMOTE=$b2
+rd=$work/restore
+mkdir -p "$rd"/{a,b,c,d,e,f}
+check "restore: dry run lists, writes nothing" 0 "restore +M99-duo-sess-20261201.*Restored size" -- run "$rs" -n M99-Test "$rd/a"
+assert "restore: dry run wrote nothing" "restore: dry run wrote something" test ! -e "$rd/a/M99-Test"
+check "restore: name, not a path"        1 "not a path"            -- "$rs" "$proj" "$rd/a"
+check "restore: no such copy"            1 "no archive copy of M99-Nope" -- "$rs" M99-Nope "$rd/a"
+check "restore: all from the archive copy" 0 "Catalog: +the same archive copy.*Restored: 8 item\(s\), each checked" -- run "$rs" M99-Test "$rd/a"
+assert "restore: restored as the project" "restore: restored differs from the project" diff -r "$proj" "$rd/a/M99-Test"
+assert "restore: no work folder left" "restore: work folder left" test ! -e "$rd/a/M99-Test/.restore-work"
+check "restore: never overwrites"        1 "never overwritten.*M99-duo-sess-20261201" -- run "$rs" M99-Test "$rd/a"
+check "restore: unknown item"            1 "not in the archive: nope"  -- "$rs" --only nope M99-Test "$rd/b"
+check "restore: one session from the backup" 0 "Restored: 1 item" -- "$rs" --from backup --only M99-ircut-sess-20261202 M99-Test "$rd/b"
+# shellcheck disable=SC2016
+assert "restore: only that session" "restore: more than that session" bash -c \
+  'test "$(ls -A "$1")" = M99-ircut-sess-20261202 && diff -r "$2/M99-ircut-sess-20261202" "$1/M99-ircut-sess-20261202"' _ "$rd/b/M99-Test" "$proj"
+check "restore: the rest beside it"      0 "Restored: 2 item" -- "$rs" --from backup --only final.XISF --only notes.md M99-Test "$rd/b"
+check "restore: all from B2"             0 "Downloading from B2.*Restored: 8 item" -- run "$rs" --from b2 M99-Test "$rd/c"
+assert "restore: B2 restore as the project" "restore: B2 restore differs" diff -r "$proj" "$rd/c/M99-Test"
+check "restore: --check the backup"      0 "Checked: the copy is whole" -- "$rs" --check --from backup M99-Test "$rd/d"
+assert "restore: --check restores nothing" "restore: --check restored something" test ! -e "$rd/d/M99-Test"
+check "restore: --check B2"              0 "Checked: the copy is whole" -- "$rs" --check --from b2 M99-Test "$rd/d"
+assert "restore: --check B2 leaves nothing" "restore: --check B2 left files" test ! -e "$rd/d/M99-Test"
+check "restore: refused while archiving" 1 "another pi-archive.sh or pi-restore-archive.sh run" -- flock "$lockf" "$rs" M99-Test "$rd/d"
+# a damaged file on the backup drive: refused, nothing restored
+cp -p "$bu/M99-Test/master.xisf.7z" "$work/good.7z"
+printf 'X' | dd of="$bu/M99-Test/master.xisf.7z" bs=1 seek=100 conv=notrunc status=none
+check "restore: damaged copy refused"    3 "DIFFERS +master\.xisf\.7z.*damaged.*nothing restored" -- run "$rs" --from backup M99-Test "$rd/d"
+assert "restore: nothing from a damaged copy" "restore: restored from a damaged copy" test ! -e "$rd/d/M99-Test"
+mv "$work/good.7z" "$bu/M99-Test/master.xisf.7z"
+# a copy left half updated by a stopped pi-archive.sh run: refused
+mv "$bu/M99-Test/archive.json" "$bu/M99-Test/archive.json.updating"
+check "restore: half-updated copy refused" 3 "half updated" -- "$rs" --from backup M99-Test "$rd/d"
+mv "$bu/M99-Test/archive.json.updating" "$bu/M99-Test/archive.json"
+# a copy in a folder of its own, with its manifest changed
+alt=$work/alt/M99-Test
+mkdir -p "$work/alt" && cp -a "$copy" "$alt"
+python3 -I -c 'import json, sys; p = sys.argv[1]; m = json.load(open(p)); m["digest"] = "0" * 64; json.dump(m, open(p, "w"))' "$alt/archive.json"
+check "restore: manifest not whole refused" 3 "not whole" -- "$rs" --from "$alt" M99-Test "$rd/e"
+cp "$copy/archive.json" "$alt/archive.json"
+# a 7z whose files differ from the manifest: that item is left out, the others restored
+python3 -I -c '
+import json, sys
+p = sys.argv[1]; m = json.load(open(p))
+i = next(i for i in m["items"] if i["name"] == "M99-duo-sess-20261201")
+i["files"][0]["crc32"] = "00000000"
+json.dump(m, open(p, "w"))' "$alt/archive.json"
+check "restore: item that differs left out" 4 "DIFFERS +M99-duo-sess-20261201.*CRC32.*NOT restored: 1 item" -- run "$rs" --from "$alt" M99-Test "$rd/f"
+# shellcheck disable=SC2016
+assert "restore: only the good items restored" "restore: the bad item was restored" bash -c \
+  'test ! -e "$1/M99-duo-sess-20261201" && test -d "$1/M99-ircut-sess-20261202" && test ! -e "$1/.restore-work"' _ "$rd/f/M99-Test"
+unset PI_ARCHIVE_DIR PI_BACKUP_DIR PI_B2_REMOTE
 
 # the checks
 echo r >"$proj/M99-duo-sess-20261201/results/r"

@@ -16,6 +16,7 @@ if not.
 | [`bin/pi-reject-subframes.sh`](bin/pi-reject-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
 | [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. Estimates how long the run will take, and learns from each run. |
 | [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images, processing history and notes saved), then builds its archive copy: each session folder and `.xisf` file in its own tested 7z, the rest as it is. |
+| [`bin/pi-restore-archive.sh`](bin/pi-restore-archive.sh) | Restores a project, or some of its sessions and files, from its archive copy, the backup drive or B2, checking every file against the manifest before and after. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
 
 ### pi-archive.sh
@@ -68,9 +69,33 @@ does it again at any time.
 `--bu` and `--b2` take only a verified copy. `--bu` copies it with rsync and reads every file back
 from the drive to check its SHA-256 (a file that does not check out is copied again, once);
 `--b2` uploads it with rclone and checks every file's hash with B2's. The manifest goes last and
-records the copy, so a copy holding `archive.json` is complete; a copy of the same archive digest
-is not made twice. Neither writes into a folder of the project's name that it did not make, and
-neither deletes anything on the backup drive or in B2.
+records the copy, so a copy holding `archive.json` is complete. Before an earlier copy is
+updated, its `archive.json` is renamed `archive.json.updating`, so a copy left half updated by a
+stopped run never looks complete; the next run finishes it. A copy of the same archive digest is
+not made twice. Neither writes into a folder of the project's name that it did not make, and
+neither deletes anything on the backup drive or in B2 but `archive.json.updating`. One run at a
+time per project: a second run, or a restore of the project, stops while the first is going.
+
+### pi-restore-archive.sh
+
+`pi-restore-archive.sh` restores a project from its archive copy (`PI_ARCHIVE_DIR`, the default),
+the backup drive (`--from backup`), B2 (`--from b2`) or any archive copy's folder (`--from PATH`),
+into `DEST/PROJECT`. `--only` restores a single session or file.
+
+```
+pi-restore-archive.sh -n IC410-Tadpoles /mnt/work/targets                 # what would be restored
+pi-restore-archive.sh IC410-Tadpoles /mnt/work/targets                    # all of it
+pi-restore-archive.sh --from b2 --only IC410-duo-sess-20261201 IC410-Tadpoles /mnt/work/targets
+pi-restore-archive.sh --check --from backup IC410-Tadpoles /tmp           # check the backup only
+```
+
+Before restoring anything it checks that the manifest is whole and that every file to restore
+has its SHA-256, read from the disk; a damaged copy, or one left half updated, is refused, and
+you restore from another. Each item is then extracted into a work folder, checked (every file
+with the size and CRC32 the manifest lists, nothing missing and nothing extra), and only then
+moved into place; an item that does not check out is left out. Nothing in `DEST/PROJECT` is ever
+overwritten, and the copy is only read. Restoring into a scratch folder now and then is a good
+way to know the backups work.
 
 ### pi-make-master.sh
 
@@ -134,7 +159,8 @@ Run `pi-make-master.sh --help` for all options.
 ## Requirements
 
 - PixInsight 1.9.x (tested with 1.9.6 on Linux)
-- bash 4+, python3 (standard library only); 7-Zip (`7z`) for `pi-archive.sh`
+- bash 4+, python3 (standard library only); 7-Zip (`7z`) and `flock` (util-linux) for
+  `pi-archive.sh` and `pi-restore-archive.sh`
 - Tested with a ZWO ASI533MC Pro and ASIAIR Plus FITS files. Other cameras and capture programs
   should work if their headers carry `IMAGETYP`, `INSTRUME`, `GAIN`, `EXPTIME` or `EXPOSURE`, and
   `SET-TEMP` or `CCD-TEMP`.
@@ -176,7 +202,9 @@ These are end-to-end tests that run PixInsight headless and take a few minutes. 
 `pi-make-master.sh` on small synthetic FITS subs, and `pi-reject-subframes.sh` and `pi-wbpp.sh` on
 synthetic sessions made by `tests/make-synthetic-session.py`. In those sessions one frame has
 clouds, one has trailed stars and one has a bright sky, and the tests check that each is rejected
-for the right reason and left out of WBPP. The timing model is tested on
+for the right reason and left out of WBPP. `pi-archive.sh` and `pi-restore-archive.sh` are
+tested on a small synthetic project, with a local folder standing in for B2. The timing model is
+tested on
 `tests/wbpp-sample.log`, a trimmed log of a real WBPP run.
 
 The bash scripts are kept clean under [ShellCheck](https://www.shellcheck.net/):

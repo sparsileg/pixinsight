@@ -19,6 +19,7 @@
 #   PI_B2_REMOTE         pi-archive.sh --b2: rclone remote and bucket, e.g. b2:bucket (no default)
 #   PI_ARCHIVE_CATALOG   pi-archive.sh's catalog of manifests (default: archive-catalog/ beside
 #                        the config file)
+#   (pi-restore-archive.sh restores from the first three, and checks against the catalog)
 # Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pixinsight-scripts/config,
 # a bash file of VAR=value lines (see config.example).
 
@@ -103,6 +104,18 @@ print("var CFG = " + json.dumps(d) + ";")' "$@"
 # A progress bar is drawn only when stderr is a terminal that understands ANSI codes, so
 # nothing is added to output that is piped, redirected or captured by another script.
 # PI_PROGRESS=0 turns it off.
+# pis_archive_lock PROJECT — one pi-archive.sh or pi-restore-archive.sh run at a time per
+# project name, which sets the archive copy, the backup folder and the B2 folder. Takes a lock
+# on file descriptor 9, outside the project and the copies; it is let go when the script (and
+# anything it runs) exits.
+pis_archive_lock() {
+  local lock
+  command -v flock >/dev/null || pis_die "flock is required (the util-linux package)"
+  lock=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/pi-archive-$(printf '%s' "$1" | sha256sum | cut -c1-16).lock
+  exec 9>>"$lock" || pis_die "could not open the lock file $lock"
+  flock -n 9 || pis_die "another pi-archive.sh or pi-restore-archive.sh run for project $1 is going; wait for it to end"
+}
+
 pis_want_progress() { [[ -t 2 && ${TERM:-dumb} != dumb && ${PI_PROGRESS:-1} != 0 ]]; }
 
 # pis_draw_progress PERCENT LABEL SPINNER

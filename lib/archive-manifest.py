@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """archive-manifest.py — the manifest of a pi-archive.sh archive copy: building, verifying and
-recording where the copy went. Used by pi-archive.sh; only the standard library is used.
+recording where the copy went, and checking a restore. Used by pi-archive.sh and
+pi-restore-archive.sh; only the standard library is used.
 
   status OUT SRC ITEMS        print what to do with each item: "ACTION<TAB>NAME" lines, ACTION
                               keep (archived and unchanged), new, remake (changed in the project)
@@ -11,13 +12,25 @@ recording where the copy went. Used by pi-archive.sh; only the standard library 
                               the items kept
   verify OUT SRC              check the archive copy against the project folder (see below);
                               exit 0 when all match, 4 when not
-  check-copy OUT LOCATION     check that LOCATION (a copy of OUT, e.g. on the backup drive)
-                              holds every item with its manifest SHA-256, read from the disk;
-                              exit 0 when it does, 5 when not
+  check-copy OUT LOCATION [--only NAME]...
+                              check that LOCATION (a copy of OUT, e.g. on the backup drive)
+                              holds every item (or the items named) with its manifest SHA-256,
+                              read from the disk; exit 0 when it does, 5 when not
   uploaded OUT --to T --location L
                               exit 0 if the current archive copy went to T at L already
   record-upload OUT --to T --location L
                               add that it did to the manifest
+  restore-plan COPY [--only NAME]... [--catalog DIR]
+                              check that COPY's manifest is whole (its digest is its items'),
+                              say how it compares with the catalog's, and print each item to
+                              restore: "KIND<TAB>FILE<TAB>BYTES<TAB>NAME" lines, BYTES its
+                              restored size; exit 3 when the manifest is not whole, 1 when an
+                              item named is not in it
+  check-restore COPY ROOT --only NAME
+                              check item NAME restored from COPY into ROOT: a 7z item must have
+                              become exactly the files and folders the manifest lists, each file
+                              with its size and CRC32; a copied file must have its SHA-256;
+                              exit 0 when it matches, 4 when not
 ITEMS: --compress NAME... --copy NAME... (the project's top-level items). Each command that
 changes the manifest takes --catalog DIR and keeps DIR/PROJECT.json a copy of it.
 
@@ -346,11 +359,24 @@ def verify(a):
     return 4
 
 
+def selected(m, only):
+    """The manifest's items, or those named in ONLY; None if a name is not in the manifest."""
+    if not only:
+        return m["items"]
+    by_name = {i["name"]: i for i in m["items"]}
+    missing = [n for n in only if n not in by_name]
+    if missing:
+        say("error: not in the archive: " + ", ".join(missing))
+        say("Its items: " + ", ".join(sorted(by_name)))
+        return None
+    return [by_name[n] for n in dict.fromkeys(only)]
+
+
 def check_copy(a):
     m = load(a.out)
     os.sync()
     failed = 0
-    for item in m["items"]:
+    for item in selected(m, a.only) or []:
         path = os.path.join(a.location, item["file"])
         problems = []
         if not os.path.isfile(path):
@@ -380,10 +406,81 @@ def record_upload(a):
     return 0
 
 
+def restore_plan(a):
+    try:
+        m = load(a.out)
+    except ValueError:
+        m = None
+    if not m or "items" not in m:
+        say(f"error: {os.path.join(a.out, MANIFEST)} cannot be read: damaged?")
+        return 3
+    if archive_digest(m["items"]) != m.get("digest"):
+        say(f"error: {os.path.join(a.out, MANIFEST)} is not whole: its digest is not its items'")
+        return 3
+    say(f"Archive copy of {m['project']}: {len(m['items'])} items, updated {m['updated']}, "
+        f"digest {m['digest'][:16]}...")
+    if a.catalog:
+        path = os.path.join(a.catalog, m["project"] + ".json")
+        try:
+            with open(path) as f:
+                c = json.load(f)
+        except (OSError, ValueError):
+            c = None
+        if c is None:
+            say(f"Catalog:  no entry for it ({path})")
+        elif c.get("digest") == m["digest"]:
+            say("Catalog:  the same archive copy")
+        else:
+            say(f"Catalog:  a different archive copy, updated {c.get('updated')} (this one may "
+                f"be older or newer)")
+    items = selected(m, a.only)
+    if items is None:
+        return 1
+    for i in items:
+        print(f"{i['kind']}\t{i['file']}\t{i.get('source_size', i['size'])}\t{i['name']}")
+    return 0
+
+
+def check_restore(a):
+    m = load(a.out)
+    item = selected(m, a.only)[0]
+    root, name, problems = a.src, item["name"], []
+    if item["kind"] == "copy":
+        path = os.path.join(root, name)
+        if not os.path.isfile(path):
+            problems.append("not restored")
+        elif sha256(path) != item["sha256"]:
+            problems.append("SHA-256 differs from the manifest")
+    else:
+        want = {p: True for p in item["folders"]}
+        want.update({f["path"]: False for f in item["files"]})
+        files = {f["path"]: f for f in item["files"]}
+        got = source_entries(root, name) if os.path.lexists(os.path.join(root, name)) else {}
+        for p in sorted(set(want) - set(got)):
+            problems.append(f"not restored: {p}")
+        for p in sorted(set(got) - set(want)):
+            problems.append(f"restored but not in the manifest: {p}")
+        for p in sorted(set(want) & set(got)):
+            if want[p] != got[p]:
+                problems.append(f"file in one, folder in the other: {p}")
+            elif not want[p]:
+                path, f = os.path.join(root, p), files[p]
+                size = os.path.getsize(path)
+                if size != f["size"]:
+                    problems.append(f"size differs ({size} restored, {f['size']} archived): {p}")
+                elif size and crc32(path) != f["crc32"]:
+                    problems.append(f"contents differ (CRC32): {p}")
+    if problems:
+        report(name, problems)
+    else:
+        say(f"  checked   {name}")
+    return 4 if problems else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mode", choices=["status", "build", "verify", "check-copy", "uploaded",
-                                     "record-upload"])
+                                     "record-upload", "restore-plan", "check-restore"])
     ap.add_argument("out")
     ap.add_argument("src", nargs="?", help="the project folder, or LOCATION for check-copy")
     ap.add_argument("--catalog")
@@ -394,6 +491,7 @@ def main():
     ap.add_argument("--copy", action="append", default=[])
     ap.add_argument("--to")
     ap.add_argument("--location")
+    ap.add_argument("--only", action="append", default=[])
     a = ap.parse_args()
     a.out = os.path.abspath(a.out)
     if a.mode == "check-copy":
@@ -401,7 +499,8 @@ def main():
     elif a.src:
         a.src = os.path.abspath(a.src)
     return {"status": status, "build": build, "verify": verify, "check-copy": check_copy,
-            "uploaded": uploaded, "record-upload": record_upload}[a.mode](a)
+            "uploaded": uploaded, "record-upload": record_upload, "restore-plan": restore_plan,
+            "check-restore": check_restore}[a.mode](a)
 
 
 if __name__ == "__main__":

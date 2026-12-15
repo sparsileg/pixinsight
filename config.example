@@ -34,6 +34,7 @@ PI_LIBRARY_ROOT=/path/to/AstroLibrary
 # (and folder, if any) to upload to. Each project goes to <that>/<project>.
 #PI_BACKUP_DIR=/media/you/Backup/Astro-Archive
 #PI_B2_REMOTE=b2:my-astro-bucket
+# pi-restore-archive.sh restores from these three (--from archive, backup or b2).
 # pi-archive.sh's catalog: a copy of each archived project's manifest, PROJECT.json
 # (default: archive-catalog/ in this folder). Somewhere that is backed up is best.
 #PI_ARCHIVE_CATALOG=/path/to/archive-catalog

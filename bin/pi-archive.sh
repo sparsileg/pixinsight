@@ -65,8 +65,8 @@
 # but archive.json.updating.
 #
 # One run at a time per project name: a second run, even of --verify or for another folder of
-# the same name, stops at once while the first is going (a lock in XDG_RUNTIME_DIR, else
-# TMPDIR or /tmp). A dry run takes no lock.
+# the same name, or a pi-restore-archive.sh run of that project, stops at once while the first
+# is going (a lock in XDG_RUNTIME_DIR, else TMPDIR or /tmp). A dry run takes no lock.
 #
 # Exit codes: 0 ok, 1 usage/environment error, 2 checks failed (nothing written),
 # 3 an archive could not be made or failed its test, 4 the archive copy did not verify,
@@ -103,7 +103,6 @@ command -v 7z >/dev/null || pis_die "7z is required (the 7zip package)"
 command -v python3 >/dev/null || pis_die "python3 is required"
 $to_backup && { command -v rsync >/dev/null || pis_die "--bu needs rsync"; }
 $to_b2 && { command -v rclone >/dev/null || pis_die "--b2 needs rclone"; }
-command -v flock >/dev/null || pis_die "flock is required (the util-linux package)"
 [[ -d ${args[0]} ]] || pis_die "no such folder: ${args[0]}"
 dir=$(realpath "${args[0]}")
 pis_find_scope "$dir"
@@ -132,14 +131,8 @@ echo "Archive copy: $out" >&2
 manifest_tool=$PIS_ROOT/lib/archive-manifest.py
 mt() { python3 -I "$manifest_tool" "$@"; }
 
-# One run at a time per project name: the name, not the folder, sets the archive copy, the
-# backup folder and the B2 folder. The lock is outside the project and the destinations, and is
-# let go when the script (and anything it runs) exits.
-if ! $dry; then
-  lock=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/pi-archive-$(printf '%s' "$project" | sha256sum | cut -c1-16).lock
-  exec 9>>"$lock" || pis_die "could not open the lock file $lock"
-  flock -n 9 || pis_die "another pi-archive.sh run for project $project is going; wait for it to end"
-fi
+# one run at a time per project name (pi-restore-archive.sh too); a dry run only reads
+$dry || pis_archive_lock "$project"
 
 if $verify_only; then
   [[ -f $out/archive.json ]] || pis_die "no archive copy with a manifest at $out"
