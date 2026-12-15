@@ -420,6 +420,7 @@ check "archive: --b2 again skipped"      0 "B2: this archive copy is already the
 fakebin=$work/fakebin
 mkdir -p "$fakebin"
 printf '#!/bin/sh\nexit 1\n' >"$fakebin/rsync"
+# shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$1" = copy ] && exit 1\nexec %q "$@"\n' "$(command -v rclone)" >"$fakebin/rclone"
 chmod +x "$fakebin/rsync" "$fakebin/rclone"
 echo w >>"$proj/notes.md"
