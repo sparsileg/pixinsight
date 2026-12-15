@@ -8,7 +8,7 @@
 #   -t, --template NAME  name of that icon (default CC)
 #   -o, --output DIR     WBPP output directory (default: see below)
 #       --all            load raw flats even where a master flat already exists
-#       --no-reject      load the frames pi-subframes.sh rejected as well
+#       --no-reject      load the frames pi-reject-subframes.sh rejected as well
 #   -g, --gui            open WBPP in a PixInsight window with the files loaded; press Run there
 #   -n, --dry-run        load the files headless, print the groups and exit
 #       --timeout SEC    stop PixInsight after SEC seconds (default: no limit)
@@ -29,7 +29,7 @@
 # (the processed images at the project's top level, say) are not loaded. Elsewhere, FOLDER is loaded and the
 # output goes to FOLDER/results. "results" folders are never loaded, nor, where masters/
 # holds a master flat, the flats/ folder beside it. Nor are the frames listed in a session's
-# analysis/rejected_*.txt (written by pi-subframes.sh), unless --no-reject is given.
+# analysis/rejected_*.txt (written by pi-reject-subframes.sh), unless --no-reject is given.
 #
 # Once the files are loaded it prints how long the run should take, from a timing model
 # (PI_TIMINGS, default ~/.config/pixinsight-scripts/timings.json; seeded from the repository's

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# pi-subframes.sh — find the bad light frames of each session with SubframeSelector, so that
-# pi-wbpp.sh leaves them out.
+# pi-reject-subframes.sh — find the bad light frames of each session with SubframeSelector, so
+# that pi-wbpp.sh leaves them out.
 #
-# Usage: pi-subframes.sh -f FILTER [options] [FOLDER]   (default: the current folder)
+# Usage: pi-reject-subframes.sh -f FILTER [options] [FOLDER]   (default: the current folder)
 #   -f, --filter NAME    the frames' FILTER, e.g. duo or ircut (required)
 #   -x, --ext TYPE       only fit or only xisf frames (default: both)
 #   -a, --approval EXPR  approval expression (default: see below)
@@ -121,7 +121,7 @@ fi
 echo "Session: $dir" >&2
 
 # --- frames, masters and settings ---------------------------------------------
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/pi-subframes.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/pi-reject-subframes.XXXXXX")
 work=""
 cleanup() { rm -rf "$tmp"; [[ -n $work ]] && rm -rf "$work"; return 0; }
 trap cleanup EXIT
@@ -198,7 +198,7 @@ if not r["ok"]:
 rows = r["rows"]
 bad = [x for x in rows if not x["approved"]]
 print(f"Measured {len(rows)}, rejected {len(bad)}", file=sys.stderr)
-lines = [f"# Light frames of filter {filt} that pi-subframes.sh rejected ({stamp[:8]} {stamp[9:11]}:{stamp[11:13]}).",
+lines = [f"# Light frames of filter {filt} that pi-reject-subframes.sh rejected ({stamp[:8]} {stamp[9:11]}:{stamp[11:13]}).",
          "# pi-wbpp.sh does not load them. Delete a line to restore that frame, or this file for all.",
          f"# Approval: {approval}"]
 for x in bad:

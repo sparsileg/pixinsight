@@ -1,4 +1,4 @@
-// subframes.js — body of the PixInsight (PJSR) script run by bin/pi-subframes.sh.
+// subframes.js — body of the PixInsight (PJSR) script run by bin/pi-reject-subframes.sh.
 // Not runnable on its own: the wrapper prepends "#engine v8" and a line defining
 //   var CFG = { files, masters: {bias, dark, flat}, template, workDir, batch, scale, gain,
 //               bits, midnight, approval, weighting, csvPath, resultPath, progressPath };

@@ -22,10 +22,10 @@ noise.
 
 So the pipeline now works like this:
 
-1. **`pi-subframes.sh`** calibrates each session's lights the way WBPP does, measures them with
-   SFS, and rejects only gross failures with a loose formula measured against the session's
-   median. It writes a rejection list to the session's `analysis/` folder and deletes its
-   temporary files.
+1. **`pi-reject-subframes.sh`** calibrates each session's lights the way WBPP does, measures
+   them with SFS, and rejects only gross failures with a loose formula measured against the
+   session's median. It writes a rejection list to the session's `analysis/` folder and deletes
+   its temporary files.
 2. **`pi-wbpp.sh`** runs WBPP on the original raw frames of every session, skips the frames on
    the rejection lists, and leaves weighting to WBPP.
 
@@ -133,7 +133,7 @@ had rejected 10.
 
 ## The new pipeline
 
-### `pi-subframes.sh -f FILTER` (per session)
+### `pi-reject-subframes.sh -f FILTER` (per session)
 
 For each session, in one hidden PixInsight run:
 
@@ -214,10 +214,10 @@ master-dark detection off. To use different settings without changing the reposi
 - Frames that an earlier workflow already pruned and replaced with SFS copies can't be restored.
   The new pipeline protects new sessions, where the original files are kept.
 - The thresholds (0.9, 0.5, 1.5) come from judgment and one test session, not from a large
-  survey. The `-a` option of `pi-subframes.sh` overrides the formula, and the CSV makes it easy
-  to see where other thresholds would fall.
-- The calibration in `pi-subframes.sh` follows WBPP's settings for lights. It doesn't need to
-  match WBPP exactly, because it only has to rank frames within a session, and WBPP calibrates
+  survey. The `-a` option of `pi-reject-subframes.sh` overrides the formula, and the CSV makes it
+  easy to see where other thresholds would fall.
+- The calibration in `pi-reject-subframes.sh` follows WBPP's settings for lights. It doesn't need
+  to match WBPP exactly, because it only has to rank frames within a session, and WBPP calibrates
   the originals again itself.
-- ImageCalibration only accepts XISF masters, so `pi-subframes.sh` refuses FITS masters before
-  it starts PixInsight. WBPP's own masters are XISF already.
+- ImageCalibration only accepts XISF masters, so `pi-reject-subframes.sh` refuses FITS masters
+  before it starts PixInsight. WBPP's own masters are XISF already.

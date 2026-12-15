@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-tests.sh — end-to-end tests for bin/pi-make-master.sh (on synthetic subs), pi-run.sh,
-# pi-subframes.sh and pi-wbpp.sh (on synthetic sessions), and pi-archive.sh.
+# pi-reject-subframes.sh and pi-wbpp.sh (on synthetic sessions), and pi-archive.sh.
 # Needs PixInsight (runs it headless) and python3. Takes a couple of minutes.
 # Usage: tests/run-tests.sh
 
@@ -131,8 +131,8 @@ check "pi-run: script throws"          2 "script failed.*boom" -- "$pr" --headle
 check "pi-run: throws, result wanted"  2 "script failed.*boom" -- "$pr" --headless "$work/throws.js" "$work/res2.txt"
 check "pi-run: syntax error"           2 "script failed"       -- "$pr" --headless "$work/syntax.js"
 
-# --- pi-subframes.sh and pi-wbpp.sh -------------------------------------------
-sf=$here/../bin/pi-subframes.sh
+# --- pi-reject-subframes.sh and pi-wbpp.sh -------------------------------------------
+sf=$here/../bin/pi-reject-subframes.sh
 wb=$here/../bin/pi-wbpp.sh
 proj=$work/P
 broad=$proj/T-ircut-sess-20261209      # frame 3 cloudy, 5 trailed, 7 bright sky

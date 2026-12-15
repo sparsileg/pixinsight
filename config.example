@@ -12,15 +12,16 @@ PI_LIBRARY_ROOT=/path/to/AstroLibrary
 #PI_DARK_LIBRARY=$PI_LIBRARY_ROOT/DarkLibrary
 #PI_DARKFLAT_LIBRARY=$PI_LIBRARY_ROOT/DarkFlatsLibrary
 
-# pi-wbpp.sh and pi-subframes.sh: process icon file (.xpsm) with the CosmeticCorrection icon
-# (CC by default). The default, pjsr/cosmetic-correction.xpsm, detects hot pixels
+# pi-wbpp.sh and pi-reject-subframes.sh: process icon file (.xpsm) with the CosmeticCorrection
+# icon (CC by default). The default, pjsr/cosmetic-correction.xpsm, detects hot pixels
 # automatically at 3 sigma; set this only to use your own settings.
 #PI_WBPP_ICONS=/path/to/icons.xpsm
 
-# pi-subframes.sh: to override the frames' SITELONG, the site's local midnight as a UTC hour.
+# pi-reject-subframes.sh: to override the frames' SITELONG, the site's local midnight as a UTC
+# hour.
 #PI_SITE_MIDNIGHT=5
-# pi-subframes.sh calibrates a few frames at a time into a work folder (about 1.5 GB for a
-# 9 MP colour camera), by default the session's results/.sfs-work; to use a faster disk:
+# pi-reject-subframes.sh calibrates a few frames at a time into a work folder (about 1.5 GB for
+# a 9 MP colour camera), by default the session's results/.sfs-work; to use a faster disk:
 #PI_WORK_DIR=/path/to/scratch
 
 # pi-wbpp.sh's timing model, which it learns from each run (default: timings.json in this folder).

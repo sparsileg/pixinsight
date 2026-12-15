@@ -8,9 +8,11 @@
 #   PI_DARK_LIBRARY      dark masters             (default $PI_LIBRARY_ROOT/DarkLibrary)
 #   PI_DARKFLAT_LIBRARY  dark-flat masters        (default $PI_LIBRARY_ROOT/DarkFlatsLibrary)
 #   PI_WBPP_ICONS        process icon file with the CosmeticCorrection icon, for pi-wbpp.sh and
-#                        pi-subframes.sh (default: the repository's pjsr/cosmetic-correction.xpsm)
+#                        pi-reject-subframes.sh (default: the repository's
+#                        pjsr/cosmetic-correction.xpsm)
 #   PI_SITE_MIDNIGHT     site local midnight, UTC hour (default: from the frames' SITELONG)
-#   PI_WORK_DIR          pi-subframes.sh work folder (default: the session's results/.sfs-work)
+#   PI_WORK_DIR          pi-reject-subframes.sh work folder (default: the session's
+#                        results/.sfs-work)
 #   PI_TIMINGS           pi-wbpp.sh's timing model (default: timings.json beside the config file)
 #   PI_ARCHIVE_DIR       where pi-archive.sh builds a project's archive copy (no default)
 #   PI_BACKUP_DIR        pi-archive.sh --bu: the backup drive's archive folder (no default)

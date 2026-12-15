@@ -13,7 +13,7 @@ if not.
 |---|---|
 | [`bin/pi-make-master.sh`](bin/pi-make-master.sh) | Builds a library master (bias, dark, dark flat) or an imaging session's master flat, and files it under a consistent name. |
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
-| [`bin/pi-subframes.sh`](bin/pi-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
+| [`bin/pi-reject-subframes.sh`](bin/pi-reject-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
 | [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. Estimates how long the run will take, and learns from each run. |
 | [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images, processing history and notes saved), then builds its archive copy: each session folder and `.xisf` file in its own tested 7z, the rest as it is. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
@@ -128,8 +128,8 @@ Run `pi-make-master.sh --help` for all options.
   a split-half comparison of no rejection, Winsorized sigma clipping, linear fit clipping and
   Generalized ESD on 60 real dark-flat subs.
 - [Frame selection and weighting: SubframeSelector or WBPP?](docs/frame-selection-analysis.md):
-  why WBPP ignores SSWEIGHT, a four-way integration test, and why `pi-subframes.sh` only rejects
-  gross failures and leaves weighting to WBPP.
+  why WBPP ignores SSWEIGHT, a four-way integration test, and why `pi-reject-subframes.sh` only
+  rejects gross failures and leaves weighting to WBPP.
 
 ## Requirements
 
@@ -149,7 +149,7 @@ Run `pi-make-master.sh --help` for all options.
    Every setting can also be given as an environment variable.
 3. If PixInsight isn't at `/opt/PixInsight`, set `PI_EXE` to its `PixInsight.sh` launcher.
 
-`pi-subframes.sh` and `pi-wbpp.sh` share the cosmetic correction settings in
+`pi-reject-subframes.sh` and `pi-wbpp.sh` share the cosmetic correction settings in
 [`pjsr/cosmetic-correction.xpsm`](pjsr/cosmetic-correction.xpsm). WBPP takes cosmetic correction
 only as a process icon, so the settings are kept as one icon that both scripts use, which keeps the
 two passes in step ([why](docs/frame-selection-analysis.md#cosmetic-correction-settings-live-in-the-repository)).
@@ -173,7 +173,7 @@ tests/run-tests.sh
 ```
 
 These are end-to-end tests that run PixInsight headless and take a few minutes. They cover
-`pi-make-master.sh` on small synthetic FITS subs, and `pi-subframes.sh` and `pi-wbpp.sh` on
+`pi-make-master.sh` on small synthetic FITS subs, and `pi-reject-subframes.sh` and `pi-wbpp.sh` on
 synthetic sessions made by `tests/make-synthetic-session.py`. In those sessions one frame has
 clouds, one has trailed stars and one has a bright sky, and the tests check that each is rejected
 for the right reason and left out of WBPP. The timing model is tested on
