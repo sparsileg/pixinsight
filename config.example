@@ -25,3 +25,14 @@ PI_LIBRARY_ROOT=/path/to/AstroLibrary
 
 # pi-wbpp.sh's timing model, which it learns from each run (default: timings.json in this folder).
 #PI_TIMINGS=/path/to/timings.json
+
+# pi-archive.sh: folder to build a finished project's compressed archive copy in, as
+# <folder>/<project> (a folder on a local disk, with room for the project).
+#PI_ARCHIVE_DIR=/path/to/archive
+# pi-archive.sh --bu: the backup drive's archive folder; --b2: the rclone remote and bucket
+# (and folder, if any) to upload to. Each project goes to <that>/<project>.
+#PI_BACKUP_DIR=/media/you/Backup/Astro-Archive
+#PI_B2_REMOTE=b2:my-astro-bucket
+# pi-archive.sh's catalog: a copy of each archived project's manifest, PROJECT.json
+# (default: archive-catalog/ in this folder). Somewhere that is backed up is best.
+#PI_ARCHIVE_CATALOG=/path/to/archive-catalog

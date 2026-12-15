@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-tests.sh — end-to-end tests for bin/pi-make-master.sh (on synthetic subs), pi-run.sh,
-# pi-subframes.sh and pi-wbpp.sh (on synthetic sessions).
+# pi-subframes.sh and pi-wbpp.sh (on synthetic sessions), and pi-archive.sh.
 # Needs PixInsight (runs it headless) and python3. Takes a couple of minutes.
 # Usage: tests/run-tests.sh
 
@@ -11,7 +11,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/pis-tests.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export PIS_CONFIG=/nonexistent          # ignore the user's config
 unset PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY PI_WBPP_ICONS \
-  PI_SITE_MIDNIGHT PI_WORK_DIR
+  PI_SITE_MIDNIGHT PI_WORK_DIR PI_ARCHIVE_DIR
 export PI_TIMINGS=$work/timings.json
 
 pass=0 fail=0
@@ -219,6 +219,13 @@ assert "raw lights untouched" "raw lights changed" bash -c '(($(ls "$1"/lights |
 check "wbpp: rejected frames left out"  0 "not loading 3 frames rejected.*light +20s +7 file" \
   -- bash -c '"$@" 2>&1 | tr "\n" " "' _ "$wb" -n
 check "wbpp: --no-reject loads them"    0 "light +20s +10 file" -- "$wb" -n --no-reject
+# a project: the processed images at its top level are not frames
+cp "$narrow"/masters/MasterFlat*.xisf "$proj/final.xisf"
+mkdir -p "$proj/extras" && cp "$proj/final.xisf" "$proj/extras/stars.xisf"
+# shellcheck disable=SC2016
+check "wbpp: project skips top-level images" 0 "not loading 2 image\(s\) outside the session folders: +extras/stars\.xisf +final\.xisf" \
+  -- bash -c 'cd "$1" && "$2" -n 2>&1 | tr "\n" " "' _ "$proj" "$wb"
+rm -r "$proj/final.xisf" "$proj/extras"
 sed -i '/_0005\.fit/d' "$list"
 check "wbpp: edited list restores a frame" 0 "not loading 2 frames rejected" -- "$wb" -n
 check "wbpp: CC icon from the repository" 0 "CC: CC"            -- "$wb" -n
@@ -296,6 +303,128 @@ check "timings: cached step not learned" 0 "execution cache not learned: Cosmeti
 # shellcheck disable=SC2016
 check "timings: failed run not learned" 0 "did not succeed" \
   -- bash -c 'echo "{\"ok\": false}" >"$3" && python3 -I "$1" learn "$2" "$4" --result "$3"' _ "$tm" "$m1" "$work/r.json" "$sample"
+
+# --- pi-archive.sh ---------------------------------------------------------------
+ar=$here/../bin/pi-archive.sh
+export PI_ARCHIVE_CATALOG=$work/catalog
+unset PI_BACKUP_DIR PI_B2_REMOTE
+proj=$work/arch-src/M99-Test
+mkdir -p "$proj"/M99-duo-sess-20261201/{lights,results} "$proj"/M99-ircut-sess-20261202/lights
+seq 100000 >"$proj"/M99-duo-sess-20261201/lights/a.fit
+seq 200000 >"$proj"/M99-ircut-sess-20261202/lights/b.fit
+seq 50000 >"$proj/master.xisf"
+seq 60000 >"$proj/final.XISF"
+for f in history.xpsm final.jpg "final annotated.jpeg" notes.md other.pdf; do echo x >"$proj/$f"; done
+arch=$work/arch-dest
+copy=$arch/M99-Test
+run() { "$@" 2>&1 | tr "\n" " "; return "${PIPESTATUS[0]}"; }    # output on one line
+check "archive: dry run passes checks"   0 "Checks: OK"            -- "$ar" -n -o "$arch" "$proj"
+check "archive: no destination"          1 "no destination"        -- "$ar" "$proj"
+check "archive: dest inside project"     1 "can't be inside"       -- "$ar" -o "$proj/sub" "$proj"
+check "archive: project required"        1 "give one project folder" -- "$ar" -o "$arch"
+check "archive: session refused"         1 "a session, not a project" -- "$ar" -o "$arch" "$proj/M99-duo-sess-20261201"
+check "archive: non-project refused"     1 "no session folders"    -- "$ar" -o "$arch" "$work/arch-src"
+check "archive: --bu needs PI_BACKUP_DIR" 1 "set PI_BACKUP_DIR"    -- "$ar" --bu -o "$arch" "$proj"
+check "archive: --b2 needs PI_B2_REMOTE"  1 "set PI_B2_REMOTE"     -- "$ar" --b2 -o "$arch" "$proj"
+check "archive: compresses and verifies" 0 "Archive copy done.*Verified: all 9 items" -- run "$ar" -o "$arch" "$proj"
+for f in M99-duo-sess-20261201.7z M99-ircut-sess-20261202.7z master.xisf.7z final.XISF.7z \
+         history.xpsm final.jpg "final annotated.jpeg" notes.md other.pdf archive.json; do
+  assert "archive: $f made" "archive: $f missing" test -f "$copy/$f"
+done
+# shellcheck disable=SC2016
+assert "archive: no .part left" "archive: .part file left" bash -c '! compgen -G "$1/*.part" >/dev/null' _ "$copy"
+assert "archive: original untouched" "archive: original changed" test -f "$proj/master.xisf"
+mkdir -p "$work/arch-x"
+# shellcheck disable=SC2016
+assert "archive: session restores intact" "archive: restored session differs" bash -c \
+  'cd "$1" && 7z x -bso0 -bsp0 "$2" && cmp -s M99-ircut-sess-20261202/lights/b.fit "$3"' \
+  _ "$work/arch-x" "$copy/M99-ircut-sess-20261202.7z" "$proj/M99-ircut-sess-20261202/lights/b.fit"
+assert "archive: catalog copy written" "archive: no catalog copy" cmp -s "$copy/archive.json" "$PI_ARCHIVE_CATALOG/M99-Test.json"
+# shellcheck disable=SC2016
+assert "archive: manifest lists files and CRCs" "archive: manifest incomplete" python3 -I -c '
+import json, sys
+m = json.load(open(sys.argv[1]))
+i = {x["name"]: x for x in m["items"]}
+f = i["M99-ircut-sess-20261202"]["files"]
+assert m["project"] == "M99-Test" and len(m["items"]) == 9 and m["verifications"][-1]["ok"]
+assert f == [{"path": "M99-ircut-sess-20261202/lights/b.fit", "size": 1288895, "crc32": f[0]["crc32"]}]
+assert i["notes.md"]["kind"] == "copy" and len(i["notes.md"]["sha256"]) == 64' "$copy/archive.json"
+digest() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["digest"])' "$copy/archive.json"; }
+# shellcheck disable=SC2016
+assert "archive: digest is the documented sha256sum" "archive: digest differs from sha256sum" bash -c \
+  'cd "$1" && test "$(ls -A | grep -vx archive.json | LC_ALL=C sort | xargs -d "\n" sha256sum | sha256sum | cut -d" " -f1)" = "$2"' \
+  _ "$copy" "$(digest)"
+check "archive: rerun knows it is done"  0 "Already compressed.*\(verified\)" -- "$ar" -o "$arch" "$proj"
+check "archive: --verify alone"          0 "Verified: all 9 items" -- "$ar" --verify -o "$arch" "$proj"
+
+# a change in the project: --verify catches it, a rerun remakes only that item
+d1=$(digest)
+echo changed >>"$proj/M99-ircut-sess-20261202/lights/b.fit"
+check "archive: changed source caught"   4 "size differs.*b\.fit" -- "$ar" --verify -o "$arch" "$proj"
+touch "$proj/M99-duo-sess-20261201/lights/new.fit" "$proj/late.txt"
+check "archive: added file caught"       4 "in the project, not in the archive: M99-duo-sess-20261201/lights/new.fit" -- "$ar" --verify -o "$arch" "$proj"
+check "archive: added top item caught"   4 "MISSING +late\.txt"   -- "$ar" --verify -o "$arch" "$proj"
+rm "$proj/other.pdf"
+check "archive: rerun remakes changed only" 0 "kept +final\.XISF.*compress \(changed\) +M99-duo.*compress \(changed\) +M99-ircut.*copy +late\.txt.*remove \(gone\) +other\.pdf.*Verified: all 9 items" \
+  -- run "$ar" -o "$arch" "$proj"
+assert "archive: gone item removed" "archive: gone item left in the copy" test ! -e "$copy/other.pdf"
+assert "archive: digest changed" "archive: digest unchanged" test "$(digest)" != "$d1"
+rm "$proj/late.txt" "$proj/M99-duo-sess-20261201/lights/new.fit"
+check "archive: rerun after removal"     0 "remove \(gone\) +late\.txt.*Verified: all 8 items" -- run "$ar" -o "$arch" "$proj"
+
+# damage in the archive copy: caught, and remade once its file is deleted
+printf 'X' | dd of="$copy/master.xisf.7z" bs=1 seek=100 conv=notrunc status=none
+check "archive: damaged 7z caught"       4 "master\.xisf\.7z.*SHA-256 differs" -- run "$ar" --verify -o "$arch" "$proj"
+check "archive: damaged copy not trusted" 4 "master\.xisf\.7z.*SHA-256 differs" -- run "$ar" -o "$arch" "$proj"
+rm "$copy/master.xisf.7z"
+check "archive: damaged item remade"     0 "compress +master\.xisf.*Verified" -- run "$ar" -o "$arch" "$proj"
+# a run that was stopped before the manifest was written keeps the finished 7z files
+mv "$copy/archive.json" "$work/manifest.bak"
+check "archive: stopped run resumed"     0 "kept +M99-ircut-sess-20261202\.7z \(from a run that was stopped\).*Verified" -- run "$ar" -o "$arch" "$proj"
+
+# --bu
+bu=$work/backup
+mkdir -p "$bu/M99-Test"
+echo old >"$bu/M99-Test/old.7z"
+check "archive: --bu refuses a foreign folder" 5 "did not make it" -- env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+rm -r "$bu/M99-Test"
+check "archive: --bu not mounted"        1 "is the backup drive plugged in" -- env PI_BACKUP_DIR="$work/nodrive" "$ar" --bu -o "$arch" "$proj"
+# shellcheck disable=SC2016
+check "archive: --no-verify blocks --bu"  5 "only a verified" -- bash -c 'echo y >>"$1/notes.md" && env PI_BACKUP_DIR="$2" "$3" --bu --no-verify -o "$4" "$5"' _ "$proj" "$bu" "$ar" "$arch" "$proj"
+check "archive: --bu copies and checks"  0 "Backup drive: copied and checked" -- env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+# shellcheck disable=SC2016
+assert "archive: backup holds the copy" "archive: backup differs" bash -c \
+  'diff -r -x archive.json "$1" "$2" && grep -q "\"to\": \"backup\"" "$2/archive.json"' _ "$copy" "$bu/M99-Test"
+check "archive: --bu again skipped"      0 "already there"         -- env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+# a backup file damaged with its size and time kept: rsync skips it, the check catches it,
+# the second pass (by contents) copies it again
+printf 'X' | dd of="$bu/M99-Test/final.XISF.7z" bs=1 seek=100 conv=notrunc status=none
+touch -r "$copy/final.XISF.7z" "$bu/M99-Test/final.XISF.7z"
+echo z >>"$proj/notes.md"
+check "archive: damaged backup recopied" 0 "DIFFERS +final\.XISF\.7z.*Copying again.*copied and checked" \
+  -- run env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+
+# --b2, with a local folder standing in for the bucket
+b2=$work/fake-b2
+mkdir -p "$b2/M99-Test" && echo old >"$b2/M99-Test/x"
+check "archive: --b2 refuses a foreign folder" 5 "did not make it" -- env PI_B2_REMOTE="$b2" "$ar" --b2 -o "$arch" "$proj"
+rm -r "$b2/M99-Test"
+check "archive: --bu --b2 together"      0 "already there.*uploaded and checked" -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 -o "$arch" "$proj"
+# shellcheck disable=SC2016
+assert "archive: B2 holds the copy" "archive: B2 copy differs" bash -c \
+  'diff -r "$1" "$2" && diff "$1/archive.json" "$3/archive.json" && grep -q "\"to\": \"b2\"" "$2/archive.json"' _ "$copy" "$b2/M99-Test" "$bu/M99-Test"
+check "archive: --b2 again skipped"      0 "B2: this archive copy is already there" -- env PI_B2_REMOTE="$b2" "$ar" --b2 -o "$arch" "$proj"
+
+# the checks
+echo r >"$proj/M99-duo-sess-20261201/results/r"
+check "archive: full results stops"      2 "M99-duo-sess-20261201/results$" -- "$ar" -n -o "$arch" "$proj"
+check "archive: --ignore-results goes on" 0 "WARNING \(going on\): results" -- "$ar" -n --ignore-results -o "$arch" "$proj"
+mkdir -p "$proj/M99-ircut-sess-20261202/data/Flats"
+check "archive: flats folder stops"      2 "M99-ircut-sess-20261202/data/Flats$" -- "$ar" -n --ignore-results --allow-incomplete -o "$arch" "$proj"
+rmdir "$proj/M99-ircut-sess-20261202/data/Flats"
+rm "$proj/notes.md" "$proj/final.jpg" "$proj/master.xisf" "$proj/history.xpsm"
+check "archive: missing files listed"    2 "1 \.xisf.*no \.xpsm.*1 JPEG.*no \.txt or \.md" -- run "$ar" -n --ignore-results -o "$arch" "$proj"
+check "archive: --allow-incomplete"      0 "WARNING \(going on\): no \.xpsm" -- "$ar" -n --ignore-results --allow-incomplete -o "$arch" "$proj"
 
 echo; echo "$pass passed, $fail failed"
 ((fail == 0))

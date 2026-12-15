@@ -25,7 +25,8 @@
 #
 # Inside a session folder (NAME-sess-YYYYMMDD, or a folder in it) the whole session is loaded
 # and the output goes to its results/ folder. In a folder holding sessions, all of them are
-# loaded and the output goes to its own results/ folder. Elsewhere, FOLDER is loaded and the
+# loaded and the output goes to its own results/ folder; images outside the session folders
+# (the processed images at the project's top level, say) are not loaded. Elsewhere, FOLDER is loaded and the
 # output goes to FOLDER/results. "results" folders are never loaded, nor, where masters/
 # holds a master flat, the flats/ folder beside it. Nor are the frames listed in a session's
 # analysis/rejected_*.txt (written by pi-subframes.sh), unless --no-reject is given.
@@ -102,11 +103,15 @@ if $reject; then
   done < <(find "$dir" -name '.*' -prune -o -path '*/analysis/rejected_*.txt' -type f -print0)
 fi
 declare -A rejected_from=()
-files=()
+files=() outside=()
+sess_re='^/[^/]*-sess-[0-9]{8}/'
 while IFS= read -r -d '' f; do
   [[ $f == "$output"/* ]] && continue
   rel=/${f#"$dir"/}
   [[ $rel == */results/* ]] && continue
+  # In a project, only the sessions hold frames: the processed images and anything else
+  # outside them are not loaded.
+  if [[ $scope_kind == project && ! $rel =~ $sess_re ]]; then outside+=("${rel#/}"); continue; fi
   if ! $all && [[ $f == */flats/* ]]; then
     session=${f%/flats/*}
     if compgen -G "$session/masters/MasterFlat*" >/dev/null; then
@@ -125,6 +130,10 @@ done < <(find "$dir" -name '.*' -prune -o -type f \( -iname '*.fit' -o -iname '*
 echo "Loading ${#files[@]} files" >&2
 for f in "${!rejected_from[@]}"; do echo "note: not loading ${rejected_from[$f]} frames rejected in $f (--no-reject to load them)" >&2; done
 for f in "${!skipped_flats[@]}"; do echo "note: not loading $f (its master flat exists; --all to load it)" >&2; done
+if ((${#outside[@]})); then
+  echo "note: not loading ${#outside[@]} image(s) outside the session folders:" >&2
+  printf '  %s\n' "${outside[@]}" >&2
+fi
 echo "Output:  $output" >&2
 
 # --- job ----------------------------------------------------------------------

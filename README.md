@@ -15,7 +15,62 @@ if not.
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
 | [`bin/pi-subframes.sh`](bin/pi-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
 | [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. Estimates how long the run will take, and learns from each run. |
+| [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images, processing history and notes saved), then builds its archive copy: each session folder and `.xisf` file in its own tested 7z, the rest as it is. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
+
+### pi-archive.sh
+
+When a project is finished, `pi-archive.sh` checks it and compresses it into an archive copy in
+`PI_ARCHIVE_DIR` (or `--dest`). Run it again with `--bu` to copy that to the backup drive
+(`PI_BACKUP_DIR`) and/or `--b2` to upload it to Backblaze B2 (`PI_B2_REMOTE`, an rclone remote
+and bucket); set them in the config file.
+
+```
+pi-archive.sh -n /mnt/work/targets/IC410-Tadpoles         # checks only, and what would be done
+pi-archive.sh /mnt/work/targets/IC410-Tadpoles            # compress into PI_ARCHIVE_DIR/IC410-Tadpoles/
+pi-archive.sh --bu --b2 /mnt/work/targets/IC410-Tadpoles  # then copy and upload it
+```
+
+It stops, with nothing written, if there is a `flats` folder anywhere in the project (make the raw
+flats into a master flat in the session's `masters/`, then delete them; no option skips this), if
+a `results/` folder in the project or in a session has anything in it (look through it first;
+`--ignore-results` goes on anyway), or if the top level lacks at least 2 `.xisf` files (the
+stack's masters and the final image), 1 `.xpsm` (the processing history), 2 JPEGs (the final
+image and an annotated copy) and 1 `.txt` or `.md` (the processing notes); `--allow-incomplete`
+goes on without them.
+
+The copy keeps the project's folder: each session (and any other folder) becomes `SESSION.7z` and
+each top-level `.xisf` becomes `NAME.xisf.7z`, and the other files are copied as they are, so a
+single session or the final image can be taken from the backup on its own. Each 7z is tested
+before it is kept. 7z compresses raw FITS frames to about a third of their size, stacked and
+processed `.xisf` files (32-bit floating point) by only about a quarter. The project folder is
+only read; delete it once the copies are safe.
+
+The copy also holds `archive.json`, a manifest for later automation or restores: each item with
+its size and SHA-256, every file in each 7z with its size and CRC32, a fingerprint of each item's
+source files (names, sizes and times), the *archive digest* (one SHA-256 for the whole copy, the
+same as `ls -A | grep -vx archive.json | LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum`
+in it), each verification, and each copy to the backup drive or B2. A copy of it goes to the
+catalog, `PI_ARCHIVE_CATALOG/PROJECT.json` (default `~/.config/pixinsight-scripts/archive-catalog`),
+so you can search all your archived projects with `jq` without the backup drive.
+
+From the fingerprints a later run knows what is already done: a project compressed and
+unchanged since is not compressed again; a session changed since is compressed again, alone;
+an item gone from the project is removed from the copy; and a run that was stopped picks up
+where it left off.
+
+After compressing, the copy is verified against the project: each file is read back from the
+disk (not from memory) and must match its SHA-256, each 7z must pass `7z t` and hold exactly the
+project's files with the same sizes and CRC32s, each copied file must be byte for byte the
+project's, and the project must hold nothing the copy lacks. `pi-archive.sh --verify PROJECT`
+does it again at any time.
+
+`--bu` and `--b2` take only a verified copy. `--bu` copies it with rsync and reads every file back
+from the drive to check its SHA-256 (a file that does not check out is copied again, once);
+`--b2` uploads it with rclone and checks every file's hash with B2's. The manifest goes last and
+records the copy, so a copy holding `archive.json` is complete; a copy of the same archive digest
+is not made twice. Neither writes into a folder of the project's name that it did not make, and
+neither deletes anything on the backup drive or in B2.
 
 ### pi-make-master.sh
 
@@ -79,7 +134,7 @@ Run `pi-make-master.sh --help` for all options.
 ## Requirements
 
 - PixInsight 1.9.x (tested with 1.9.6 on Linux)
-- bash 4+, python3 (standard library only)
+- bash 4+, python3 (standard library only); 7-Zip (`7z`) for `pi-archive.sh`
 - Tested with a ZWO ASI533MC Pro and ASIAIR Plus FITS files. Other cameras and capture programs
   should work if their headers carry `IMAGETYP`, `INSTRUME`, `GAIN`, `EXPTIME` or `EXPOSURE`, and
   `SET-TEMP` or `CCD-TEMP`.
