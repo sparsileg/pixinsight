@@ -20,6 +20,10 @@
 #   PI_ARCHIVE_CATALOG   pi-archive.sh's catalog of manifests (default: archive-catalog/ beside
 #                        the config file)
 #   (pi-restore-archive.sh restores from the first three, and checks against the catalog)
+#   PI_TARGETS_DIR       folder holding the projects, for pi-new-session.sh (no default)
+#   PI_ASIAIR_DIR        pi-live-copy.sh: the ASIAIR's image share (default: found under
+#                        /run/user/UID/gvfs, else /mnt/asiair)
+#   PI_LIVE_STACK_DIR    pi-live-copy.sh: the folder a live stack watches (no default)
 # Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pixinsight-scripts/config,
 # a bash file of VAR=value lines (see config.example).
 
@@ -30,7 +34,8 @@ PIS_CONFIG=${PIS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pixinsight-scripts/co
 pis_load_config() {
   local v vars=(PI_EXE PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY
                 PI_WBPP_ICONS PI_SITE_MIDNIGHT PI_WORK_DIR PI_TIMINGS PI_ARCHIVE_DIR
-                PI_ARCHIVE_CATALOG PI_BACKUP_DIR PI_B2_REMOTE)
+                PI_ARCHIVE_CATALOG PI_BACKUP_DIR PI_B2_REMOTE PI_TARGETS_DIR PI_ASIAIR_DIR
+                PI_LIVE_STACK_DIR)
   local -A env_set=()
   for v in "${vars[@]}"; do [[ -n ${!v+x} ]] && env_set[$v]=${!v}; done
   # shellcheck source=/dev/null

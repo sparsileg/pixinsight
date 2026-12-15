@@ -11,6 +11,8 @@ if not.
 
 | Tool | What it does |
 |---|---|
+| [`bin/pi-new-session.sh`](bin/pi-new-session.sh) | Makes an imaging session's folder (`lights/`, `flats/`, `masters/`, `analysis/`) under its project and copies in the matching master dark from the library. |
+| [`bin/pi-live-copy.sh`](bin/pi-live-copy.sh) | During capture, copies each finished light frame from the ASIAIR into the session's `lights/` and the folder a live stack watches. |
 | [`bin/pi-make-master.sh`](bin/pi-make-master.sh) | Builds a library master (bias, dark, dark flat) or an imaging session's master flat, and files it under a consistent name. |
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
 | [`bin/pi-reject-subframes.sh`](bin/pi-reject-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
@@ -18,6 +20,35 @@ if not.
 | [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images, processing history and notes saved), then builds its archive copy: each session folder and `.xisf` file in its own tested 7z, the rest as it is. |
 | [`bin/pi-restore-archive.sh`](bin/pi-restore-archive.sh) | Restores a project, or some of its sessions and files, from its archive copy, the backup drive or B2, checking every file against the manifest before and after. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
+
+### pi-new-session.sh and pi-live-copy.sh
+
+Before a night's imaging, make the session's folder. Its date is the date of the night's
+astronomical dusk, even for frames taken after midnight (the default: today, or before noon,
+yesterday):
+
+```
+pi-new-session.sh -e 300 -T -20 IC410-Tadpoles ircut     # PI_TARGETS_DIR/IC410-Tadpoles/IC410-ircut-sess-YYYYMMDD
+pi-new-session.sh -d 20261208 -e 20 -T -20 IC410-Tadpoles ircut   # add a 20s dark to that session
+```
+
+It copies the master dark for that exposure and set point (newest year) into `masters/`. No
+dark flat or bias is copied: `pi-make-master.sh` takes the matching dark flat from the library
+when it makes the session's master flat.
+
+While the ASIAIR captures, open its image share in the file manager (or set `PI_ASIAIR_DIR`) and,
+from the session folder:
+
+```
+pi-live-copy.sh --autorun          # or --plan: one is required; Ctrl-C or --until 05:30 stops
+pi-live-copy.sh --plan --once      # after the night: copy whatever is still missing
+```
+
+Each frame is copied once it's whole (its size has stopped changing), to `lights/` and, if
+`PI_LIVE_STACK_DIR` is set, to the folder EZ Live Stack watches. Nothing on the ASIAIR is changed.
+The frames copied are listed in `analysis/live-copied.txt`, so a frame deleted from `lights/` is
+never copied back. It warns when no frame has come for 15 minutes (`--idle`). Renaming and
+moving the ASIAIR's folder to its archive folder after the session (`--finish`) is not done yet.
 
 ### pi-archive.sh
 
@@ -203,7 +234,8 @@ These are end-to-end tests that run PixInsight headless and take a few minutes. 
 synthetic sessions made by `tests/make-synthetic-session.py`. In those sessions one frame has
 clouds, one has trailed stars and one has a bright sky, and the tests check that each is rejected
 for the right reason and left out of WBPP. `pi-archive.sh` and `pi-restore-archive.sh` are
-tested on a small synthetic project, with a local folder standing in for B2. The timing model is
+tested on a small synthetic project, with a local folder standing in for B2. `pi-new-session.sh`
+and `pi-live-copy.sh` are tested on a fake dark library and ASIAIR share. The timing model is
 tested on
 `tests/wbpp-sample.log`, a trimmed log of a real WBPP run.
 

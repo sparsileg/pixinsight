@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # run-tests.sh — end-to-end tests for bin/pi-make-master.sh (on synthetic subs), pi-run.sh,
 # pi-reject-subframes.sh and pi-wbpp.sh (on synthetic sessions), pi-archive.sh and
-# pi-restore-archive.sh (on a synthetic project).
+# pi-restore-archive.sh (on a synthetic project), pi-new-session.sh and pi-live-copy.sh (on a
+# fake dark library and ASIAIR share).
 # Needs PixInsight (runs it headless) and python3. Takes a couple of minutes.
 # Usage: tests/run-tests.sh
 
@@ -12,7 +13,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/pis-tests.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export PIS_CONFIG=/nonexistent          # ignore the user's config
 unset PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY PI_WBPP_ICONS \
-  PI_SITE_MIDNIGHT PI_WORK_DIR PI_ARCHIVE_DIR
+  PI_SITE_MIDNIGHT PI_WORK_DIR PI_ARCHIVE_DIR PI_TARGETS_DIR PI_ASIAIR_DIR PI_LIVE_STACK_DIR
 export PI_TIMINGS=$work/timings.json
 
 pass=0 fail=0
@@ -514,6 +515,66 @@ rmdir "$proj/M99-ircut-sess-20261202/data/Flats"
 rm "$proj/notes.md" "$proj/final.jpg" "$proj/master.xisf" "$proj/history.xpsm"
 check "archive: missing files listed"    2 "1 \.xisf.*no \.xpsm.*1 JPEG.*no \.txt or \.md" -- run "$ar" -n --ignore-results -o "$arch" "$proj"
 check "archive: --allow-incomplete"      0 "WARNING \(going on\): no \.xpsm" -- "$ar" -n --ignore-results --allow-incomplete -o "$arch" "$proj"
+
+# --- pi-new-session.sh and pi-live-copy.sh (no PixInsight needed) -------------------------
+ns=$here/../bin/pi-new-session.sh lc=$here/../bin/pi-live-copy.sh
+nl=$work/nslib tg=$work/targets air=$work/air stk=$work/stack
+mkdir -p "$nl/DarkLibrary/2026" "$nl/DarkLibrary/2027" "$tg" "$stk"
+for f in 2027/MasterDark_2027_533MC_gain100_300s_-20C 2026/MasterDark_2026_533MC_gain100_300s_-20C \
+         2027/MasterDark_2027_533MC_gain100_0.5s_-20C 2027/MasterDark_2027_533MC_gain100_60s_-10C \
+         2027/MasterDark_2027_294MC_gain120_60s_-10C; do
+  echo "$f" >"$nl/DarkLibrary/$f.xisf"
+done
+nse() { env PI_LIBRARY_ROOT="$nl" PI_TARGETS_DIR="$tg" "$ns" "$@"; }
+s1=$tg/M99-Galaxy/M99-ircut-sess-20261208
+check "session: dry run"                 0 "would copy dark .*2027_533MC_gain100_300s_-20C" -- nse -n M99-Galaxy ircut -d 20261208 -e 300.0 -T -20
+assert "session: dry run makes nothing" "session: dry run made a folder" test ! -e "$tg/M99-Galaxy"
+check "session: made, newest dark"       0 "copy dark .*/2027/MasterDark_2027_533MC_gain100_300s_-20C" -- nse M99-Galaxy ircut -d 20261208 -e 300 -T -20
+assert "session: folders made" "session: folders missing" test -d "$s1/lights" -a -d "$s1/flats" -a -d "$s1/masters" -a -d "$s1/analysis"
+assert "session: dark copied" "session: dark not copied" has "$s1/masters/MasterDark_2027_533MC_gain100_300s_-20C.xisf" 2027
+check "session: second dark added"       0 "adding only what's missing" -- nse M99-Galaxy ircut -d 20261208 -e 0.50 -T -20
+assert "session: 0.50 is the 0.5s dark" "session: 0.5s dark missing" test -f "$s1/masters/MasterDark_2027_533MC_gain100_0.5s_-20C.xisf"
+check "session: two darks match"         1 "more than one master dark" -- nse M99-Galaxy ircut -d 20261208 -e 60 -T -10
+check "session: --sensor chooses"        0 "294MC_gain120_60s" -- nse M99-Galaxy ircut -d 20261208 -e 60 -T -10 -s 294MC
+check "session: no dark matches"         1 "no master dark for 45s" -- nse M99-Galaxy ircut -d 20261208 -e 45 -T -10
+check "session: bad date"                1 "YYYYMMDD" -- nse M99-Galaxy ircut -d 20261308
+check "session: exposure needs temp"     1 "both --exposure and --temp" -- nse M99-Galaxy ircut -e 30
+check "session: --object"                0 "NGC4254-duo-sess-20261209" -- nse -o NGC4254 M99-Galaxy duo -d 20261209
+check "session: path, no targets dir"    0 "make session .*/P/X-proj/X-duo-sess-20261209" -- env PIS_CONFIG=/nonexistent "$ns" "$work/P/X-proj" duo -d 20261209 -o X
+
+lights=$air/ASIAIR/Autorun/Light/M99
+mkdir -p "$lights" "$air/ASIAIR/Plan/Light"
+for i in 1 2 3; do head -c 20000 /dev/urandom >"$lights/Light_M99_300.0s_000$i.fit"; done
+touch -d '-5 min' "$lights"/*.fit
+head -c 5000 /dev/urandom >"$lights/Light_M99_300.0s_0004.fit"     # still being written
+echo jpg >"$lights/thumb.jpg"
+lce() { env PI_ASIAIR_DIR="$air" PI_LIVE_STACK_DIR="$stk" "$lc" "$@"; }
+check "live: Autorun or Plan required"   1 "--autorun or --plan" -- lce --once "$s1"
+check "live: not both"                   1 "not both" -- lce --autorun --plan --once "$s1"
+check "live: dry run lists old frames"   0 "3 frame\(s\) would be copied" -- lce --autorun -n "$s1"
+assert "live: dry run copies nothing" "live: dry run copied" test -z "$(ls -A "$s1/lights")"
+check "live: --once copies whole frames" 0 "1 frame\(s\) still being written" -- lce --autorun --once "$s1"
+assert "live: copied to lights/" "live: lights/ wrong" cmp -s "$lights/Light_M99_300.0s_0002.fit" "$s1/lights/Light_M99_300.0s_0002.fit"
+assert "live: copied to the stack" "live: stack wrong" test -f "$stk/Light_M99_300.0s_0003.fit"
+assert "live: only FITS copied" "live: a JPEG was copied" test ! -e "$s1/lights/thumb.jpg"
+assert "live: no .part left" "live: .part left" test -z "$(find "$s1/lights" "$stk" -name '*.part')"
+rm "$s1/lights/Light_M99_300.0s_0002.fit"
+from_lights() { (cd "$s1/lights" && env PI_ASIAIR_DIR="$air" "$lc" --autorun --once --no-stack); }
+check "live: deleted frame not recopied" 0 "^0 frame\(s\) copied" -- from_lights
+assert "live: deleted frame stays gone" "live: deleted frame came back" test ! -e "$s1/lights/Light_M99_300.0s_0002.fit"
+head -c 5000 /dev/urandom >"$lights/Light_M99_300.0s_0005.fit"     # written while the loop looks
+( for _ in 1 2; do sleep 0.7; head -c 3000 /dev/urandom >>"$lights/Light_M99_300.0s_0005.fit"; done ) &
+check "live: loop copies once it stops growing" 0 "Light_M99_300.0s_0005.fit" -- lce --autorun -i 1 --until "now + 6 seconds" "$s1"
+wait
+assert "live: grown frame whole" "live: grown frame differs" cmp -s "$lights/Light_M99_300.0s_0005.fit" "$s1/lights/Light_M99_300.0s_0005.fit"
+exec 7>>"$s1/analysis/live-copied.txt"; flock 7
+check "live: second run refused"         1 "another pi-live-copy.sh run" -- lce --autorun --once "$s1"
+exec 7>&-
+check "live: --plan folder"              1 "no such folder on the ASIAIR: .*/Plan/Light/M99" -- lce --plan --once "$s1"
+check "live: --autorun folder"           0 "From: .*/Autorun/Light/M99" -- lce --autorun -n "$s1"
+check "live: not a session"              1 "not in a session folder" -- lce --autorun --once "$tg"
+check "live: not an ASIAIR share"        1 "not an ASIAIR image share" -- lce --autorun --once -s "$work" "$s1"
+check "live: --finish not yet"           1 "not implemented yet" -- "$lc" --finish
 
 echo; echo "$pass passed, $fail failed"
 ((fail == 0))
