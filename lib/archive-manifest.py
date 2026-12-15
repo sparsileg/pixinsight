@@ -361,7 +361,7 @@ def check_copy(a):
             problems.append("SHA-256 differs from the manifest")
         report(item["file"], problems)
         failed += bool(problems)
-    known = {i["file"] for i in m["items"]} | {MANIFEST}
+    known = {i["file"] for i in m["items"]} | {MANIFEST, MANIFEST + ".updating"}
     for n in sorted(set(os.listdir(a.location)) - known):
         say(f"  note      {n} is there but not in the archive copy (left as it is)")
     return 5 if failed else 0

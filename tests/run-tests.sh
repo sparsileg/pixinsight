@@ -415,6 +415,38 @@ assert "archive: B2 holds the copy" "archive: B2 copy differs" bash -c \
   'diff -r "$1" "$2" && diff "$1/archive.json" "$3/archive.json" && grep -q "\"to\": \"b2\"" "$2/archive.json"' _ "$copy" "$b2/M99-Test" "$bu/M99-Test"
 check "archive: --b2 again skipped"      0 "B2: this archive copy is already there" -- env PI_B2_REMOTE="$b2" "$ar" --b2 -o "$arch" "$proj"
 
+# an update of both copies stopped part way (rsync and "rclone copy" fail): the old manifests
+# are set aside as archive.json.updating, so neither copy looks complete; the next run finishes
+fakebin=$work/fakebin
+mkdir -p "$fakebin"
+printf '#!/bin/sh\nexit 1\n' >"$fakebin/rsync"
+printf '#!/bin/sh\n[ "$1" = copy ] && exit 1\nexec %q "$@"\n' "$(command -v rclone)" >"$fakebin/rclone"
+chmod +x "$fakebin/rsync" "$fakebin/rclone"
+echo w >>"$proj/notes.md"
+check "archive: stopped update fails"    5 "backup copy failed.*upload failed" \
+  -- run env PATH="$fakebin:$PATH" PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 -o "$arch" "$proj"
+# shellcheck disable=SC2016
+assert "archive: stopped update marked" "archive: stopped update looks complete" bash -c \
+  'for d; do test ! -e "$d/archive.json" && test -f "$d/archive.json.updating" || exit 1; done' _ "$bu/M99-Test" "$b2/M99-Test"
+check "archive: stopped update finished" 0 "Backup drive: copied and checked.*B2: uploaded and checked" \
+  -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 -o "$arch" "$proj"
+# shellcheck disable=SC2016
+assert "archive: update marker gone" "archive: update marker left" bash -c \
+  'for d; do test -f "$d/archive.json" && test ! -e "$d/archive.json.updating" || exit 1; done' _ "$bu/M99-Test" "$b2/M99-Test"
+# shellcheck disable=SC2016
+assert "archive: updated copies match" "archive: updated copies differ" bash -c \
+  'diff -r "$1" "$2" && diff -r "$1" "$3"' _ "$copy" "$b2/M99-Test" "$bu/M99-Test"
+
+# one run at a time per project name: a second run stops while the lock is held; a dry run goes on
+export XDG_RUNTIME_DIR=$work/run
+mkdir -p "$XDG_RUNTIME_DIR"
+lockf=$XDG_RUNTIME_DIR/pi-archive-$(printf '%s' M99-Test | sha256sum | cut -c1-16).lock
+check "archive: second run refused"      1 "another pi-archive.sh run for project M99-Test" \
+  -- flock "$lockf" "$ar" -o "$arch" "$proj"
+check "archive: --verify refused too"    1 "another pi-archive.sh run" -- flock "$lockf" "$ar" --verify -o "$arch" "$proj"
+check "archive: dry run takes no lock"   0 "Already compressed"    -- flock "$lockf" "$ar" -n -o "$arch" "$proj"
+check "archive: lock let go at exit"     0 "Verified: all"         -- "$ar" --verify -o "$arch" "$proj"
+
 # the checks
 echo r >"$proj/M99-duo-sess-20261201/results/r"
 check "archive: full results stops"      2 "M99-duo-sess-20261201/results$" -- "$ar" -n -o "$arch" "$proj"

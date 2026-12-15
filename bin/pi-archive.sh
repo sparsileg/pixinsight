@@ -57,9 +57,16 @@
 # it with rsync, then reads every file back from the backup drive and checks its SHA-256 against
 # the manifest. --b2 uploads it with rclone, then has "rclone check" compare every file's hash
 # with B2's. The manifest goes last, recording the copy, so a copy holding archive.json is
-# complete. A copy already made of the same archive digest is not made again. Neither copies
-# into a folder of the project's name that pi-archive.sh did not make (one without
-# archive.json), and neither deletes anything there.
+# complete. Before an earlier copy there is updated, its archive.json is renamed
+# archive.json.updating, so that a copy left half updated by a stopped run is never taken for a
+# complete one; the next run finishes it. A copy already made of the same archive digest is not
+# made again. Neither copies into a folder of the project's name that pi-archive.sh did not
+# make (one without archive.json or archive.json.updating), and neither deletes anything there
+# but archive.json.updating.
+#
+# One run at a time per project name: a second run, even of --verify or for another folder of
+# the same name, stops at once while the first is going (a lock in XDG_RUNTIME_DIR, else
+# TMPDIR or /tmp). A dry run takes no lock.
 #
 # Exit codes: 0 ok, 1 usage/environment error, 2 checks failed (nothing written),
 # 3 an archive could not be made or failed its test, 4 the archive copy did not verify,
@@ -96,6 +103,7 @@ command -v 7z >/dev/null || pis_die "7z is required (the 7zip package)"
 command -v python3 >/dev/null || pis_die "python3 is required"
 $to_backup && { command -v rsync >/dev/null || pis_die "--bu needs rsync"; }
 $to_b2 && { command -v rclone >/dev/null || pis_die "--b2 needs rclone"; }
+command -v flock >/dev/null || pis_die "flock is required (the util-linux package)"
 [[ -d ${args[0]} ]] || pis_die "no such folder: ${args[0]}"
 dir=$(realpath "${args[0]}")
 pis_find_scope "$dir"
@@ -124,6 +132,15 @@ echo "Archive copy: $out" >&2
 manifest_tool=$PIS_ROOT/lib/archive-manifest.py
 mt() { python3 -I "$manifest_tool" "$@"; }
 
+# One run at a time per project name: the name, not the folder, sets the archive copy, the
+# backup folder and the B2 folder. The lock is outside the project and the destinations, and is
+# let go when the script (and anything it runs) exits.
+if ! $dry; then
+  lock=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/pi-archive-$(printf '%s' "$project" | sha256sum | cut -c1-16).lock
+  exec 9>>"$lock" || pis_die "could not open the lock file $lock"
+  flock -n 9 || pis_die "another pi-archive.sh run for project $project is going; wait for it to end"
+fi
+
 if $verify_only; then
   [[ -f $out/archive.json ]] || pis_die "no archive copy with a manifest at $out"
   echo "Verifying..." >&2
@@ -143,15 +160,17 @@ for p in "${copy[@]}";     do items+=(--copy "$p"); done
 
 declare -A action=()
 stale=() state=none
+status_out=$(mt status "$out" "$dir" "${items[@]}") ||
+  pis_die "could not read the archive copy's manifest, $out/archive.json: is it damaged?"
 while IFS=$'\t' read -r a name; do
   case $a in
     state) state=$name ;;
     stale) stale+=("$name") ;;
     *)     action[$name]=$a ;;
   esac
-done < <(mt status "$out" "$dir" "${items[@]}")
+done <<<"$status_out"
 todo=${#stale[@]}
-for p in "${compress[@]}" "${copy[@]}"; do [[ ${action[$p]} == keep ]] || todo=$((todo + 1)); done
+for p in "${compress[@]}" "${copy[@]}"; do [[ ${action[$p]:-} == keep ]] || todo=$((todo + 1)); done
 
 human() { numfmt --to=iec --suffix=B "$1"; }
 size_of() { du -sb -- "$@" | awk '{s += $1} END {print s + 0}'; }
@@ -224,11 +243,11 @@ else
   total=$(size_of "$dir")
   echo >&2
   for p in "${compress[@]}"; do
-    case ${action[$p]} in keep) w=kept ;; remake) w="compress (changed)" ;; *) w="compress" ;; esac
+    case ${action[$p]:-} in keep) w=kept ;; remake) w="compress (changed)" ;; *) w="compress" ;; esac
     printf '  %-20s %-40s %8s\n' "$w" "$p" "$(human "$(size_of "$dir/$p")")" >&2
   done
   for p in "${copy[@]}"; do
-    case ${action[$p]} in keep) w=kept ;; remake) w="copy (changed)" ;; *) w=copy ;; esac
+    case ${action[$p]:-} in keep) w=kept ;; remake) w="copy (changed)" ;; *) w=copy ;; esac
     printf '  %-20s %-40s %8s\n' "$w" "$p" "$(human "$(size_of "$dir/$p")")" >&2
   done
   for f in "${stale[@]}"; do printf '  %-20s %s\n' "remove (gone)" "$f" >&2; done
@@ -253,7 +272,7 @@ if ((todo)); then
   done
   for p in "${compress[@]}"; do
     target=$out/$p.7z
-    case ${action[$p]} in
+    case ${action[$p]:-} in
       keep) continue ;;
       remake) rm -f -- "$target" ;;
       new) if [[ -f $target ]]; then echo "  kept      $p.7z (from a run that was stopped)" >&2; continue; fi ;;
@@ -272,7 +291,7 @@ if ((todo)); then
     part=""
   done
   for p in "${copy[@]}"; do
-    [[ ${action[$p]} == keep ]] && continue
+    [[ ${action[$p]:-} == keep ]] && continue
     echo "  copy      $p" >&2
     cp -a -- "$dir/$p" "$out/" || { echo "error: could not copy $p" >&2; failed=$((failed + 1)); }
   done
@@ -307,12 +326,19 @@ if { $to_backup || $to_b2; } && [[ $state != verified ]]; then
 fi
 
 # --- backup drive --------------------------------------------------------------------
+# put_backup_manifest: copy the manifest to the backup drive as a temporary file, flush it,
+# rename it into place, then drop the marker of an update under way.
+put_backup_manifest() {
+  cp -- "$out/archive.json" "$backup/archive.json.tmp" && sync -f "$backup/archive.json.tmp" &&
+    mv -f -- "$backup/archive.json.tmp" "$backup/archive.json" &&
+    rm -f -- "$backup/archive.json.updating" && sync -f "$backup/archive.json"
+}
 status=0
 if $to_backup; then
   echo >&2
   if mt uploaded "$out" --to backup --location "$backup"; then
     echo "Backup drive: this archive copy is already there ($backup)." >&2
-  elif [[ -d $backup && ! -f $backup/archive.json ]]; then
+  elif [[ -d $backup && ! -f $backup/archive.json && ! -f $backup/archive.json.updating ]]; then
     echo "error: $backup exists but pi-archive.sh did not make it (no archive.json); move it aside first" >&2
     status=5
   else
@@ -327,18 +353,22 @@ if $to_backup; then
       # -rt, not -a: the backup drive may not keep Linux owners and permissions (NTFS, exFAT)
       # A second try compares the files' contents, not only their sizes and times, so that a
       # file that did not check out is copied again.
+      # An earlier copy there is marked as being updated before anything in it changes.
       ok=false
-      for how in "" --checksum; do
+      if [[ -f $backup/archive.json ]]; then
+        mv -f -- "$backup/archive.json" "$backup/archive.json.updating" &&
+          sync -f "$backup/archive.json.updating" || ok=fail
+      fi
+      [[ $ok == fail ]] || for how in "" --checksum; do
         [[ -n $how ]] && echo "Copying again, comparing contents..." >&2
         mkdir -p "$backup" &&
-          rsync -rt $how --exclude=archive.json --exclude='*.part' "${rsync_progress[@]}" -- "$out/" "$backup/" &&
+          rsync -rt $how --exclude='archive.json*' --exclude='*.part' "${rsync_progress[@]}" -- "$out/" "$backup/" &&
           echo "Checking the backup copy, read back from the drive..." >&2 &&
           mt check-copy "$out" "$backup" && { ok=true; break; }
       done
-      if $ok; then
+      if [[ $ok == true ]]; then
         mt record-upload "$out" --to backup --location "$backup" --catalog "$PI_ARCHIVE_CATALOG" &&
-          cp -- "$out/archive.json" "$backup/archive.json" && sync -f "$backup/archive.json" &&
-          echo "Backup drive: copied and checked." >&2 || status=5
+          put_backup_manifest && echo "Backup drive: copied and checked." >&2 || status=5
       else
         echo "error: the backup copy failed or did not check out; run again to retry" >&2
         status=5
@@ -354,17 +384,25 @@ if $to_b2; then
     echo "B2: this archive copy is already there ($b2)." >&2
   else
     listing=$(rclone lsf --max-depth 1 -- "$b2" 2>/dev/null || true)
-    if [[ -n $listing ]] && ! grep -qx 'archive.json' <<<"$listing"; then
+    if [[ -n $listing ]] && ! grep -qxE 'archive\.json(\.updating)?' <<<"$listing"; then
       echo "error: $b2 exists but pi-archive.sh did not make it (no archive.json); move it aside first" >&2
       status=5
     else
       echo "Uploading to B2: $b2" >&2
       rclone_progress=(); pis_want_progress && rclone_progress=(-P)
-      if rclone copy --exclude=archive.json --exclude='*.part' "${rclone_progress[@]}" -- "$out" "$b2" &&
+      # An earlier upload there is marked as being updated before anything in it changes.
+      ready=true marked=false
+      grep -qx 'archive.json.updating' <<<"$listing" && marked=true
+      if grep -qx 'archive.json' <<<"$listing"; then
+        rclone moveto -- "$b2/archive.json" "$b2/archive.json.updating" && marked=true || ready=false
+      fi
+      if $ready &&
+         rclone copy --exclude='archive.json*' --exclude='*.part' "${rclone_progress[@]}" -- "$out" "$b2" &&
          echo "Checking the upload against B2's hashes..." >&2 &&
-         rclone check --one-way --exclude=archive.json --exclude='*.part' -- "$out" "$b2"; then
+         rclone check --one-way --exclude='archive.json*' --exclude='*.part' -- "$out" "$b2"; then
         mt record-upload "$out" --to b2 --location "$b2" --catalog "$PI_ARCHIVE_CATALOG" &&
           rclone copyto -- "$out/archive.json" "$b2/archive.json" &&
+          { ! $marked || rclone deletefile -- "$b2/archive.json.updating"; } &&
           echo "B2: uploaded and checked." >&2 || status=5
       else
         echo "error: the upload failed or did not check out; run again to retry" >&2
@@ -376,7 +414,7 @@ fi
 
 # the backup drive's manifest also records this run's upload to B2
 if $to_backup && $to_b2 && ((status == 0)); then
-  cp -- "$out/archive.json" "$backup/archive.json" && sync -f "$backup/archive.json" || status=5
+  put_backup_manifest || status=5
 fi
 
 echo >&2
