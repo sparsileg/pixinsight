@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# pi-live-copy.sh — during a night's capture, copy each new light frame from the ASIAIR into
-# the session's lights/ folder, and into the folder a live stack (EZ Live Stack, say) watches.
+# pi-live-copy.sh — copy the light frames of a night's capture from the ASIAIR into the
+# session's lights/ folder, and optionally into the folder a live stack (EZ Live Stack, say)
+# watches.
 #
 # Usage: pi-live-copy.sh --autorun|--plan [options] [SESSION]
-#                        (SESSION default: the session the current folder is in)
-#   -o, --object NAME    the ASIAIR's target name (default: the session's name up to its first
-#                        "-", e.g. IC410 for IC410-ircut-sess-20261208)
+#   SESSION              the session's folder (default: the session the folder it's run in
+#                        is in, or is)
 #       --autorun        read the ASIAIR's Autorun folder
 #       --plan           read the ASIAIR's Plan folder
 #                        (one of these two is required: with no default, it can't quietly
@@ -25,7 +25,10 @@
 #                        folder to OBJECT-FILTER-DATE and move it to its archive folder
 #   -h, --help
 #
-# It reads <source>/ASIAIR/<Autorun|Plan>/Light/<object>/ and copies its .fit and .fits files.
+# It reads <source>/ASIAIR/<Autorun|Plan>/Light/OBJECT/ and copies its .fit and .fits files,
+# OBJECT being the session's name up to its first "-" (IC410 for IC410-ircut-sess-20261208).
+# The ASIAIR's target must have exactly that name: one it saves as "IC 410" (its default) or
+# "ic410" is refused, with a reminder to rename the target in the ASIAIR.
 # Nothing on the ASIAIR is changed. A frame is copied once its size has stopped changing (or
 # it's more than a minute old), as NAME.part, then renamed; so neither lights/ nor the live
 # stack ever sees a half-written frame. Each frame copied is listed in the session's
@@ -35,6 +38,22 @@
 #
 # Exit codes: 0 ok, 1 usage error or no ASIAIR share, 2 some frames could not be copied.
 
+#gui title "Live copy"
+#gui order 20
+#gui arg SESSION folder cwd
+#gui one-of --autorun --plan required "label=ASIAIR folder"
+#gui omit --finish
+#gui option --source folder "default=$PI_ASIAIR_DIR|the mounted ASIAIR share" "label=ASIAIR share"
+#gui option --stack folder "default=$PI_LIVE_STACK_DIR|none" "label=Live stack folder"
+#gui task "Tonight: keep copying, and feed the live stack"
+#gui task "Catch up once: copy what's there now into lights/, then stop" --no-stack --once
+#gui option --no-stack "label=No live stack"
+#gui option --interval "label=Check every (s)"
+#gui option --idle "label=Idle warning (min)"
+#gui option --until "label=Stop at"
+#gui option --once "label=Copy once and stop"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -42,12 +61,11 @@ pis_load_config
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-object="" mode="" source=${PI_ASIAIR_DIR:-} stack=${PI_LIVE_STACK_DIR:-}
+mode="" source=${PI_ASIAIR_DIR:-} stack=${PI_LIVE_STACK_DIR:-}
 interval=30 idle=15 until="" once=false dry=false
 args=()
 while (($#)); do
   case $1 in
-    -o|--object)   pis_need_value "$@"; object=$2; shift ;;
     --autorun|--plan)
       m=${1#--}; m=${m^}
       [[ -z $mode || $mode == "$m" ]] || pis_die "give --autorun or --plan, not both"
@@ -79,7 +97,7 @@ pis_find_scope "$(realpath "$start")"
 [[ $scope_kind == session ]] ||
   pis_die "not in a session folder (NAME-sess-YYYYMMDD): $start; make one with pi-new-session.sh"
 session=$scope_dir sname=${scope_dir##*/}
-object=${object:-${sname%%-*}}
+object=${sname%%-*}
 lights=$session/lights list=$session/analysis/live-copied.txt
 [[ -d $lights ]] || pis_die "the session has no lights/ folder: $session"
 
@@ -132,6 +150,7 @@ if [[ -f $list ]]; then
 fi
 
 part=""
+# shellcheck disable=SC2329  # run by trap, which ShellCheck misses inside { }
 cleanup() { [[ -z $part ]] || rm -f -- "$part"; }
 trap cleanup EXIT
 stopping=false
@@ -151,9 +170,21 @@ copy_one() {
 declare -A last_size=() failed=()
 n=0 waiting=false warned=false
 last_new=$(date +%s)
+# A target the ASIAIR saves under another spelling of the object ("IC 410", "ic410") is
+# refused rather than followed, so the names on the ASIAIR stay the same as the session's.
+misnamed() {
+  local d want=${object,,}
+  for d in "${1%/*}"/*/; do
+    d=${d%/}; d=${d##*/}
+    [[ $d != "$object" ]] && [[ ${d,,} == "$want" || $(tr -d ' _-' <<<"${d,,}") == "$want" ]] &&
+      pis_die "the ASIAIR is saving this target as \"$d\", not $object: rename the target in the ASIAIR to $object, as the session is named, and start again (frames already saved as \"$d\" have to be moved by hand)"
+  done
+  return 0
+}
 pass() {  # one look at the ASIAIR's folder
   local name size mtime now to
   if [[ ! -d $src ]]; then
+    misnamed "$src"
     $once && pis_die "no such folder on the ASIAIR: $src"
     $waiting || echo "Waiting for $src to appear ..."
     waiting=true
@@ -223,5 +254,9 @@ echo "$n frame(s) $($dry && echo "would be copied" || echo copied)."
 if ((${#failed[@]})); then
   echo "error: ${#failed[@]} frame(s) could not be copied:" >&2
   printf '  %s\n' "${!failed[@]}" >&2
+  pis_result bad "$n frame(s) copied; ${#failed[@]} could not be copied"
   exit 2
 fi
+pis_result ok "$n frame(s) $($dry && echo "would be copied" || echo copied)"
+exit
+}

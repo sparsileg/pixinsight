@@ -39,6 +39,18 @@
 # Exit codes: 0 ok, 1 usage/environment error, 3 the copy is damaged or incomplete (nothing
 # restored), 4 an item did not restore exactly (it is left out of DEST/PROJECT), 5 the download
 # from B2 failed.
+
+#gui title "Restore archive"
+#gui order 70
+#gui section
+#gui arg DEST folder "label=Restore to"
+#gui project PROJECT
+#gui option --only repeat fresh "label=Only these items"
+#gui option --from top "label=Restore from" "choices=archive:Archive copy,backup:Backup drive,b2:Backblaze B2" default=archive
+#gui task "Check the archive copy only" --from archive --check
+#gui option --check "label=Check only"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -101,6 +113,7 @@ $dry || pis_archive_lock "$project"   # a dry run only reads
 
 human() { numfmt --to=iec --suffix=B "$1"; }
 made_target=false
+# shellcheck disable=SC2329  # run by trap, which ShellCheck misses inside { }
 cleanup() {
   [[ -d $work ]] && rm -rf -- "$work/extract"
   if [[ -d $work ]] && [[ -z $(ls -A "$work") ]]; then rmdir -- "$work"; fi
@@ -157,7 +170,7 @@ if ((${#there[@]})); then
   printf '    %s\n' "${there[@]}" >&2
   exit 1
 fi
-$dry && exit 0
+$dry && { pis_result ok "Dry run: ${#names[@]} item(s) would be $($check && echo checked || echo restored)"; exit 0; }
 
 if ! $check; then
   free=$(df -B1 --output=avail "$dest" | tail -1 | tr -d ' ')
@@ -168,7 +181,7 @@ fi
 if [[ -n $b2 ]]; then
   echo >&2
   echo "Downloading from B2..." >&2
-  rclone_progress=(); pis_want_progress && rclone_progress=(-P)
+  rclone_progress=(); pis_want_tool_progress && rclone_progress=(-P)
   if ! printf '%s\n' "${files[@]}" |
        rclone copy --files-from-raw - "${rclone_progress[@]}" -- "$b2" "$copy"; then
     echo "error: the download from B2 failed; run again to download the rest" >&2
@@ -186,6 +199,7 @@ fi
 if $check; then
   rm -rf -- "$work"
   echo "Checked: the copy is whole." >&2
+  pis_result ok "Checked: the $from copy is whole"
   exit 0
 fi
 
@@ -213,6 +227,10 @@ rm -rf -- "$work/extract"
 echo >&2
 if ((failed)); then
   echo "NOT restored: $failed item(s), left out of $target (above); restore them from another copy (--from)." >&2
+  pis_result bad "NOT restored: $failed of ${#names[@]} item(s); restore them from another copy"
   exit 4
 fi
 echo "Restored: ${#names[@]} item(s), each checked, into $target" >&2
+pis_result ok "Restored ${#names[@]} item(s), each checked, into $target"
+exit
+}

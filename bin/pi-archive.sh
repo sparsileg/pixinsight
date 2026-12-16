@@ -71,6 +71,25 @@
 # Exit codes: 0 ok, 1 usage/environment error, 2 checks failed (nothing written),
 # 3 an archive could not be made or failed its test, 4 the archive copy did not verify,
 # 5 the backup copy or the upload failed or was refused.
+
+#gui title "Archive project"
+#gui order 60
+#gui arg PROJECT folder
+#gui project PROJECT
+#gui option --dest folder default=$PI_ARCHIVE_DIR "label=Archive folder"
+#gui option --allow-incomplete fresh
+#gui option --ignore-results fresh
+#gui confirm --bu "Copy the archive copy to the backup drive?"
+#gui confirm --b2 "Upload the archive copy to Backblaze B2?"
+#gui task "Archive only (no backup)"
+#gui task "Archive, back up and upload to B2" --bu --b2
+#gui task "Verify the archive copy again" --verify
+#gui option --bu "label=Copy to backup drive"
+#gui option --b2 "label=Upload to B2"
+#gui option --verify "label=Verify again only"
+#gui option --no-verify "label=Skip verifying"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -248,7 +267,7 @@ else
 fi
 $to_backup && echo "Then copy to the backup drive: $backup" >&2
 $to_b2 && echo "Then upload to B2: $b2" >&2
-$dry && exit 0
+$dry && { pis_result ok "Dry run: the checks passed"; exit 0; }
 
 # --- compress ----------------------------------------------------------------------
 if ((todo)); then
@@ -258,7 +277,7 @@ if ((todo)); then
   part=""
   trap '[[ -n $part ]] && rm -f "$part"' EXIT
   trap 'echo >&2; exit 130' INT TERM
-  progress=(-bsp0); pis_want_progress && progress=(-bsp2)
+  progress=(-bsp0); pis_want_tool_progress && progress=(-bsp2)
   failed=0
   for f in "${stale[@]}"; do
     [[ $f == */* || $f == archive.json ]] || rm -f -- "${out:?}/$f"
@@ -342,7 +361,7 @@ if $to_backup; then
       echo "error: not enough room on the backup drive: $(human "$free") free, $(human "$need") needed" >&2
       status=5
     else
-      rsync_progress=(); pis_want_progress && rsync_progress=(--info=progress2)
+      rsync_progress=(); pis_want_tool_progress && rsync_progress=(--info=progress2)
       # -rt, not -a: the backup drive may not keep Linux owners and permissions (NTFS, exFAT)
       # A second try compares the files' contents, not only their sizes and times, so that a
       # file that did not check out is copied again.
@@ -382,7 +401,7 @@ if $to_b2; then
       status=5
     else
       echo "Uploading to B2: $b2" >&2
-      rclone_progress=(); pis_want_progress && rclone_progress=(-P)
+      rclone_progress=(); pis_want_tool_progress && rclone_progress=(-P)
       # An earlier upload there is marked as being updated before anything in it changes.
       ready=true marked=false
       grep -qx 'archive.json.updating' <<<"$listing" && marked=true
@@ -412,4 +431,11 @@ fi
 
 echo >&2
 echo "The project folder was not changed; delete it once the copies are safe." >&2
+if ((status == 0)); then
+  done_="archive copy $state"
+  $to_backup && done_+=", backup drive"
+  $to_b2 && done_+=", B2"
+  pis_result "$([[ $state == verified ]] && echo ok || echo warn)" "${done_^}: $out"
+fi
 exit "$status"
+}

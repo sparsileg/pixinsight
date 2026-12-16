@@ -4,8 +4,9 @@
 # with the matching master dark from the dark library copied into masters/.
 #
 # Usage: pi-new-session.sh [options] PROJECT FILTER
-#   PROJECT               the project's folder, e.g. IC410-Tadpoles: a name, under
-#                         PI_TARGETS_DIR, or a path. It's made if it doesn't exist.
+#   PROJECT               the project's folder, named OBJECT-NAME, e.g. IC410-Tadpoles: a name,
+#                         under PI_TARGETS_DIR, or a path. It's made if it doesn't exist. The
+#                         sessions are named after its OBJECT part, e.g. IC410-ircut-sess-DATE
 #   FILTER                the filter, as the FITS FILTER keyword has it (duo, ircut, ...)
 #   -d, --date YYYYMMDD   the session's date: the date of the night's astronomical dusk, even
 #                         when the session runs past midnight (default: today; before noon,
@@ -14,8 +15,6 @@
 #   -T, --temp C          the sensor set point, for the master dark (e.g. -20)
 #   -g, --gain N          the gain, if the library holds darks at more than one
 #   -s, --sensor NAME     the sensor (533MC, ...), if the library holds darks of more than one
-#   -o, --object NAME     the object, for the session's name (default: PROJECT's name up to
-#                         its first "-", e.g. IC410)
 #   -n, --dry-run         print what would be made and copied; change nothing
 #   -h, --help
 #
@@ -28,6 +27,16 @@
 # If the session already exists, only what's missing is added; nothing is overwritten.
 # Exit codes: 0 ok, 1 usage error or no matching master dark.
 
+#gui title "New session"
+#gui order 10
+#gui arg PROJECT folder
+#gui project PROJECT
+#gui option --date fill=night
+#gui arg FILTER choices=duo,ircut
+#gui option --exposure "label=Exposure (s)"
+#gui option --temp "label=Set point (°C)"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -36,7 +45,7 @@ pis_load_config
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
 date=$(if (($(date +%-H) < 12)); then date -d yesterday +%Y%m%d; else date +%Y%m%d; fi)
-exposure="" temp="" gain="" sensor="" object="" dry=false
+exposure="" temp="" gain="" sensor="" dry=false
 args=()
 while (($#)); do
   case $1 in
@@ -45,7 +54,6 @@ while (($#)); do
     -T|--temp)     pis_need_value "$@"; temp=$2; shift ;;
     -g|--gain)     pis_need_value "$@"; gain=$2; shift ;;
     -s|--sensor)   pis_need_value "$@"; sensor=$2; shift ;;
-    -o|--object)   pis_need_value "$@"; object=$2; shift ;;
     -n|--dry-run)  dry=true ;;
     -h|--help)     usage; exit 0 ;;
     --)            shift; args+=("$@"); break ;;
@@ -70,19 +78,19 @@ else
 fi
 pname=${pdir##*/}
 [[ -n $pname && $pname != . && $pname != .. ]] || pis_die "not a project folder: $project"
-object=${object:-${pname%%-*}}
-[[ $object =~ ^[A-Za-z0-9._+]+$ ]] ||
-  pis_die "the object must be one word, with no spaces or dashes: $object (use --object)"
+[[ $pname =~ ^([A-Za-z0-9._+]+)-[^[:space:]]+$ ]] ||
+  pis_die "the project's name must be OBJECT-NAME, with no spaces, e.g. IC410-Tadpoles: $pname"
+object=${BASH_REMATCH[1]}
 session=$pdir/$object-$filter-sess-$date
 
 # --- the master dark -----------------------------------------------------------------------
 dark=""
 if [[ -n $exposure || -n $temp ]]; then
   [[ -n $exposure && -n $temp ]] || pis_die "give both --exposure and --temp for the master dark"
-  [[ $exposure =~ ^[0-9]+(\.[0-9]+)?$ ]] || pis_die "--exposure must be seconds: $exposure"
+  [[ $exposure =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)$ ]] || pis_die "--exposure must be seconds: $exposure"
   [[ $temp =~ ^-?[0-9]+$ ]] || pis_die "--temp must be whole degrees C, e.g. -20: $temp"
   [[ -z $gain || $gain =~ ^[0-9]+$ ]] || pis_die "--gain must be a number: $gain"
-  exposure=$(sed -E 's/(\.[0-9]*[1-9])0+$/\1/; s/\.0+$//' <<<"$exposure")   # 300.0 -> 300, 0.50 -> 0.5
+  exposure=$(sed -E 's/^\./0./; s/\.$//; s/(\.[0-9]*[1-9])0+$/\1/; s/\.0+$//' <<<"$exposure")   # 300.0 -> 300, .50 -> 0.5
   [[ -n ${PI_DARK_LIBRARY:-} ]] ||
     pis_die "no dark library: set PI_LIBRARY_ROOT (or PI_DARK_LIBRARY) in the config file"
   [[ -d $PI_DARK_LIBRARY ]] || pis_die "dark library not found: $PI_DARK_LIBRARY"
@@ -129,3 +137,6 @@ if [[ -n $dark ]]; then
 else
   echo "No master dark copied (give --exposure and --temp to copy one)."
 fi
+pis_result ok "$($dry && echo "Dry run: would make" || echo "Ready:") ${session##*/}$([[ -z $dark ]] && echo " (no master dark copied)")"
+exit
+}

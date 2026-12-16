@@ -318,6 +318,34 @@ function checkFlat(img, s, r) {
    if (hi - lo > 0.1) r.issues.push("corners differ by " + pct(hi - lo) + " (tilt or one-sided light)");
 }
 
+// The saved file, read back: it must open and match the image that was integrated.
+function checkSaved(img, outPath, r) {
+   // Read with a file reader, not a window: a second window on the same file in a live
+   // PixInsight could ask questions.
+   var ff = new FileFormatInstance(new FileFormat(File.extractExtension(outPath).toLowerCase(), true, false));
+   var d = ff.open(outPath, "verbosity 0"), f = new Image;
+   if (!d || d.length < 1 || !ff.readImage(f)) { ff.close(); r.issues.push("the saved master can't be read back"); return; }
+   ff.close();
+   var same = f.width == img.width && f.height == img.height && f.numberOfChannels == img.numberOfChannels &&
+              Math.abs(f.median() - img.median()) < 1e-6 && Math.abs(f.maximum() - img.maximum()) < 1e-6;
+   var size = f.width + "x" + f.height + "x" + f.numberOfChannels;
+   f.free();
+   if (!same) r.issues.push("the saved master, read back (" + size + "), doesn't match the integrated image");
+   else r.metrics.push("the saved master reads back the same (" + size + ")");
+}
+
+// Most of the rejected pixels should be hot pixels and cosmic rays. More than this share
+// rejected means one or more subs differ from the rest (a light leak, a changing flat panel).
+var REJECT_LIMIT_PCT = 2;
+
+function checkRejection(res, r) {
+   var pct = res.rejectedLowPct + res.rejectedHighPct;
+   if (pct > REJECT_LIMIT_PCT)
+      r.issues.push(pct.toFixed(2) + "% of the pixels were rejected (low " + res.rejectedLowPct.toFixed(2) +
+                    "%, high " + res.rejectedHighPct.toFixed(2) + "%), over " + REJECT_LIMIT_PCT +
+                    "%: some subs may differ from the rest; look at the rejection maps");
+}
+
 function checkMaster(img, s, outPath) {
    var r = { metrics: [], issues: [] };
    try {
@@ -508,6 +536,9 @@ function main() {
          log("checking the master...");
          progress(82, "checking the master");
          res.analysis = checkMaster(img, s0, outPath);
+         checkRejection(res, res.analysis);
+         try { checkSaved(img, outPath, res.analysis); }
+         catch (e) { res.analysis.issues.push("reading back the saved master failed: " + ((e && e.message) || e)); }
          res.analysis.issues.forEach(function (x) { log("CHECK: " + x); });
       }
 

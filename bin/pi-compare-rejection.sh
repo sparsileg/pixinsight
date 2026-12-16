@@ -16,6 +16,15 @@
 #   -h, --help
 # The subs are only read. Takes about a minute for 60 subs of 9 Mpx.
 
+#gui title "Compare rejection"
+#gui order 80
+#gui section "Other tools"
+#gui arg SUBS_DIR folder "label=Subs folder" cwd
+#gui option --outdir folder "label=Output folder"
+#gui one-of --live --headless label=PixInsight "neither=auto: the open PixInsight if there is one, otherwise a new hidden one"
+#gui option --timeout "label=Timeout (s)"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -57,7 +66,7 @@ result=$outdir/compare.json
 pis_run_pjsr "$js" "$result" "$timeout" "$slot" "$tmp/pixinsight.log" || exit 3
 
 python3 -I - "$result" <<'PY'
-import json, sys
+import json, os, sys
 r = json.load(open(sys.argv[1]))
 if not r.get("ok"):
     print("FAILED:", r.get("error", "unknown error"), file=sys.stderr); sys.exit(2)
@@ -71,5 +80,9 @@ for a in r["algs"].values():
 cands = {k: a for k, a in r["algs"].items() if k != "none"}
 best = min(cands.values(), key=lambda a: (a["halfSigma"], a["halfOutliers6"]))
 print(f"\nLowest noise: {best['label']}  (noise and outliers from the odd/even half-master difference)")
+if os.environ.get("PI_PROGRESS") == "lines":   # the outcome for the GUI's job card
+    print(f"@result ok Lowest noise: {best['label']} ({r['n']} subs)", file=sys.stderr)
 PY
 echo "Results, masters and rejection maps: $outdir"
+exit
+}

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # pi-wbpp.sh — run WBPP (WeightedBatchPreprocessing) on the current session or project.
 #
-# Usage: pi-wbpp.sh [options] [FOLDER]        (default: the current folder)
+# Usage: pi-wbpp.sh [options] [FOLDER]
+#   FOLDER               a session, or a project folder: all its sessions together
+#                        (default: the folder it's run in)
 #   -i, --icons FILE     process icon file (.xpsm) holding the CosmeticCorrection icon
 #                        (default: PI_WBPP_ICONS from the config file, else the
 #                        repository's pjsr/cosmetic-correction.xpsm)
 #   -t, --template NAME  name of that icon (default CC)
-#   -o, --output DIR     WBPP output directory (default: see below)
 #       --all            load raw flats even where a master flat already exists
 #       --no-reject      load the frames pi-reject-subframes.sh rejected as well
 #   -g, --gui            open WBPP in a PixInsight window with the files loaded; press Run there
@@ -27,7 +28,8 @@
 # and the output goes to its results/ folder. In a folder holding sessions, all of them are
 # loaded and the output goes to its own results/ folder; images outside the session folders
 # (the processed images at the project's top level, say) are not loaded. Elsewhere, FOLDER is loaded and the
-# output goes to FOLDER/results. "results" folders are never loaded, nor, where masters/
+# output goes to FOLDER/results. The output always goes to that results/ folder, so
+# pi-archive.sh's check that results/ is empty covers it. "results" folders are never loaded, nor, where masters/
 # holds a master flat, the flats/ folder beside it. Nor are the frames listed in a session's
 # analysis/rejected_*.txt (written by pi-reject-subframes.sh), unless --no-reject is given.
 #
@@ -39,6 +41,22 @@
 #
 # Exit codes: 0 ok, 1 usage/environment error, 2 some files or WBPP steps failed, 3 no result.
 
+#gui title "Run WBPP"
+#gui order 50
+#gui arg FOLDER folder "label=Session or project" cwd
+#gui option --icons file default=$PI_WBPP_ICONS "label=Icon file"
+#gui option --no-learn fresh "label=Don't learn timings"
+#gui omit --learn
+#gui option --gui "label=Open in a PixInsight window"
+#gui task "Run WBPP"
+#gui task "Run WBPP with every frame (no rejections)" --no-reject
+#gui option --template "label=Icon name"
+#gui option --all "label=Raw flats too"
+#gui option --no-reject "label=Keep rejected frames"
+#gui option --timeout "label=Timeout (s)"
+#gui option --verbose "label=Show the estimate's steps"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -46,13 +64,12 @@ pis_load_config
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-icons=$PI_WBPP_ICONS template=CC output="" all=false reject=true mode=run timeout=0 args=()
+icons=$PI_WBPP_ICONS template=CC all=false reject=true mode=run timeout=0 args=()
 verbose=() learn=true started=""
 while (($#)); do
   case "$1" in
     -i|--icons)    pis_need_value "$@"; icons=$2; shift 2 ;;
     -t|--template) pis_need_value "$@"; template=$2; shift 2 ;;
-    -o|--output)   pis_need_value "$@"; output=$2; shift 2 ;;
     --all)         all=true; shift ;;
     --no-reject)   reject=false; shift ;;
     -g|--gui)      mode=gui; shift ;;
@@ -86,7 +103,7 @@ bpp=$(dirname "$(dirname "$PI_EXE")")/src/scripts/BatchPreprocessing
 pis_find_scope "$dir"
 dir=$scope_dir
 [[ $scope_kind == folder ]] || echo "${scope_kind^}: $dir" >&2
-if [[ -n $output ]]; then output=$(realpath -m "$output"); else output=$dir/results; fi
+output=$dir/results     # always: the project's or session's results/, never elsewhere
 
 # --- which files --------------------------------------------------------------
 declare -A skipped_flats=() rejected=()
@@ -139,6 +156,7 @@ echo "Output:  $output" >&2
 # --- job ----------------------------------------------------------------------
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pi-wbpp.XXXXXX")
 pid=""
+# shellcheck disable=SC2329  # run by trap, which ShellCheck misses inside { }
 cleanup() { if [[ -n $pid && $mode != gui ]]; then kill "$pid" 2>/dev/null || true; fi; rm -rf "$tmp"; }
 trap cleanup EXIT
 trap 'echo >&2; exit 130' INT TERM
@@ -233,7 +251,7 @@ if pis_want_progress; then
     pis_draw_progress "$pct" "$label" "${spin:n++%4:1}"
     sleep 0.2
   done
-  printf '\r\033[K' >&2
+  pis_progress_lines || printf '\r\033[K' >&2
 else
   tail -n +1 --pid="$pid" -f "$log" >&2
 fi
@@ -253,19 +271,38 @@ if $learn; then
     python3 -I "$timings" learn "$PI_TIMINGS" "$wlog" --wall "$wall" --result "$result" || true
   fi
 fi
-python3 -I - "$result" "$mode" "$code" <<'PY'
-import json, sys
+python3 -I - "$result" "$mode" "$code" "$output" "${started:-0}" <<'PY'
+import glob, json, os, sys
 r, mode, code = json.load(open(sys.argv[1])), sys.argv[2], int(sys.argv[3])
+output, started = sys.argv[4], int(sys.argv[5])
+# This run's master lights: WBPP never overwrites, it adds "_(1)" and so on to a name it finds.
+masters = sorted(p for p in glob.glob(os.path.join(output, "master", "masterLight*.xisf"))
+                 if os.path.getmtime(p) >= started - 1)
 if mode == "run":
     if r.get("log"):
         print("WBPP log: " + r["log"], file=sys.stderr)
+        report = r["log"][:-len(".log")] + "_SmartReport.txt" if r["log"].endswith(".log") else ""
+        if os.path.isfile(report):
+            print("WBPP report: " + report, file=sys.stderr)
     for s in r.get("failedSteps", []):
         print("failed step: " + s, file=sys.stderr)
 if not r["ok"]:
     print("error: " + r.get("error", "WBPP failed"), file=sys.stderr)
     sys.exit(2)
 if mode == "run":
+    print(f"Master lights, in {os.path.join(output, 'master')}:" if masters
+          else "No master light was written.", file=sys.stderr)
+    for p in masters:
+        print("  " + os.path.basename(p), file=sys.stderr)
     print(f'WBPP finished: {r["steps"]} steps, {len(r["failedSteps"])} failed', file=sys.stderr)
+    if os.environ.get("PI_PROGRESS") == "lines":   # the outcome for the GUI's job card
+        nf = len(r["failedSteps"])
+        print(f'@result {"bad" if nf or not masters else "ok"} WBPP finished: {r["steps"]} steps'
+              f'{f", {nf} failed" if nf else ""}; {len(masters)} master light(s) in '
+              f'{os.path.relpath(os.path.join(output, "master"), os.path.dirname(os.path.dirname(output)))}',
+              file=sys.stderr)
     code = max(code, 2 if r["failedSteps"] else 0)
 sys.exit(code)
 PY
+exit
+}

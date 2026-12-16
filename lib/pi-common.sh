@@ -121,11 +121,29 @@ pis_archive_lock() {
   flock -n 9 || pis_die "another pi-archive.sh or pi-restore-archive.sh run for project $1 is going; wait for it to end"
 }
 
-pis_want_progress() { [[ -t 2 && ${TERM:-dumb} != dumb && ${PI_PROGRESS:-1} != 0 ]]; }
+# Progress: a bar on a terminal; PI_PROGRESS=0 turns it off. PI_PROGRESS=lines (set by
+# pi-gui.sh) writes "@progress PERCENT LABEL" lines to stderr instead, one per change.
+pis_progress_lines() { [[ ${PI_PROGRESS:-} == lines ]]; }
+pis_want_progress() {
+  pis_progress_lines || [[ -t 2 && ${TERM:-dumb} != dumb && ${PI_PROGRESS:-1} != 0 ]]
+}
+# pis_result ok|warn|bad TEXT — the run's outcome in one line, for the GUI's job card. Only
+# with PI_PROGRESS=lines (pi-gui.sh), as "@result LEVEL TEXT" on stderr; a terminal gets
+# nothing, so print the outcome normally as well. Python parts write the same line.
+pis_result() { pis_progress_lines && printf '@result %s %s\n' "$1" "$2" >&2; return 0; }
+# The progress meters of 7z, rsync and rclone: on a terminal only.
+pis_want_tool_progress() { ! pis_progress_lines && pis_want_progress; }
 
 # pis_draw_progress PERCENT LABEL SPINNER
+pis_last_progress=""
 pis_draw_progress() {
   local pct=$1 width=30 full=# empty=- bar="" i
+  if pis_progress_lines; then
+    [[ "$pct $2" == "$pis_last_progress" ]] && return 0
+    pis_last_progress="$pct $2"
+    printf '@progress %s %s\n' "$pct" "$2" >&2
+    return 0
+  fi
   [[ ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} == *[Uu][Tt][Ff]* ]] && { full=█; empty=░; }
   for ((i = 0; i < width; i++)); do
     if ((i < pct * width / 100)); then bar+=$full; else bar+=$empty; fi
@@ -158,7 +176,8 @@ pis_run_pjsr() {
   if [[ -n $watcher ]]; then
     kill "$watcher" 2>/dev/null || true
     wait "$watcher" 2>/dev/null || true
-    if ((code == 0)); then pis_draw_progress 100 "finished" ""; echo >&2
+    if pis_progress_lines; then ((code != 0)) || pis_draw_progress 100 "finished" ""
+    elif ((code == 0)); then pis_draw_progress 100 "finished" ""; echo >&2
     else printf '\r\033[K' >&2
     fi
   fi

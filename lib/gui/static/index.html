@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixinsight Scripts</title>
+<link rel="stylesheet" href="/static/app.css">
+<script>window.PI_KEY = "{{KEY}}";</script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Pixinsight Scripts</h1>
+  <span id="banner" class="banner" hidden></span>
+  <button id="quit" class="quiet" title="Stop pi-gui (asks first if jobs are running)">Quit</button>
+</header>
+<main>
+  <nav>
+    <h2>Scripts</h2>
+    <ul id="scripts"></ul>
+    <div id="script-errors"></div>
+    <h2>Recent</h2>
+    <ul id="history"></ul>
+  </nav>
+  <section id="form-pane">
+    <p class="empty">Choose a script on the left.</p>
+  </section>
+  <section id="jobs-pane">
+    <div class="pane-head">
+      <h2>Jobs</h2>
+      <button id="clear" class="quiet" title="Remove the finished jobs from this list (their logs are kept)">Clear finished</button>
+    </div>
+    <div id="jobs"><p class="empty">No jobs yet.</p></div>
+  </section>
+</main>
+
+<dialog id="browser">
+  <form method="dialog">
+    <h2 id="browser-title">Choose a folder</h2>
+    <div class="browser-path">
+      <button type="button" id="browser-up" title="Up one folder">↑</button>
+      <input id="browser-path" spellcheck="false">
+    </div>
+    <ul id="browser-list"></ul>
+    <div class="buttons">
+      <button value="cancel" class="quiet">Cancel</button>
+      <button id="browser-choose" value="choose">Choose this folder</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="stopped" hidden>
+  <div><h2>pi-gui has stopped.</h2><p>You can close this tab. Run <code>pi-gui.sh</code> to start it again.</p></div>
+</div>
+</body>
+</html>

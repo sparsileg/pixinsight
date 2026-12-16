@@ -12,6 +12,14 @@
 # an error or has a syntax error), 3 timeout or no result file. A script sent to an open
 # PixInsight can't report its errors here.
 
+#gui title "Run PJSR script"
+#gui order 90
+#gui arg SCRIPT.js file "label=Script"
+#gui one-of --live --headless label=PixInsight "neither=auto: the open PixInsight if there is one, otherwise a new hidden one"
+#gui option --timeout "label=Timeout (s)"
+#gui arg RESULT_FILE "label=Result file"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -76,3 +84,5 @@ fi
 if [[ -z $slot && -s $status && $(<"$status") != ok ]]; then script_failed "$(<"$status")"; fi
 ((code == 0)) || exit "$code"
 [[ -z $result ]] || cat "$result"
+exit
+}

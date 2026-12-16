@@ -2,10 +2,13 @@
 # pi-reject-subframes.sh — find the bad light frames of each session with SubframeSelector, so
 # that pi-wbpp.sh leaves them out.
 #
-# Usage: pi-reject-subframes.sh -f FILTER [options] [FOLDER]   (default: the current folder)
+# Usage: pi-reject-subframes.sh -f FILTER [options] [FOLDER]
+#   FOLDER               a session, or a project folder: each of its sessions in turn
+#                        (default: the folder it's run in)
 #   -f, --filter NAME    the frames' FILTER, e.g. duo or ircut (required)
 #   -x, --ext TYPE       only fit or only xisf frames (default: both)
-#   -a, --approval EXPR  approval expression (default: see below)
+#   -a, --approval EXPR  approval expression, or standard (the default: one expression for
+#                        narrowband filters, another for the rest, below)
 #   -i, --icons FILE     process icon file (.xpsm) holding the CosmeticCorrection icon
 #                        (default: PI_WBPP_ICONS from the config file, else the
 #                        repository's pjsr/cosmetic-correction.xpsm)
@@ -50,6 +53,22 @@
 # Exit codes: 0 ok, 1 usage/environment error, 2 some frames not calibrated or measured,
 # 3 no result.
 
+#gui title "Reject subframes"
+#gui order 40
+#gui arg FOLDER folder "label=Session or project" cwd
+#gui option --filter choices=duo,ircut required
+#gui option --ext choices=fit,xisf "label=File type"
+#gui option --icons file default=$PI_WBPP_ICONS "label=Icon file"
+#gui option --approval "choices=standard:Standard" default=standard "label=Approval"
+#gui choice --approval standard "keeps a frame whose stars are round (Eccentricity < 0.9) and number at least half the session's typical frame's (Stars > 0.5*StarsMedian); for ircut and other broadband filters, its sky background must also be under 1.5 times the typical frame's (Median < 1.5*MedianMedian). Typical: the median over the session's frames."
+#gui option --template "label=Icon name"
+#gui option --scale "label=Scale (″/px)"
+#gui option --gain "label=Gain (e-/ADU)"
+#gui option --bits "label=Bit depth"
+#gui option --midnight "label=Local midnight (UTC h)"
+#gui option --timeout "label=Timeout (s)"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -86,14 +105,15 @@ done
 [[ -n $filter ]] || { usage >&2; pis_die "give the filter: -f duo or -f ircut"; }
 [[ $ext == fits ]] && ext=fit
 [[ -z $ext || $ext == fit || $ext == xisf ]] || { usage >&2; pis_die "-x wants fit or xisf"; }
-if [[ -z $approval ]]; then
+if [[ -z $approval || $approval == standard ]]; then
   case ${filter,,} in
     duo|ha|h-alpha|halpha|oiii|o3|sii|s2|*extreme*|*enhance*|*ultimate*|*nbz*|alp-t*) approval=$APPROVAL_NARROWBAND ;;
     *) approval=$APPROVAL_BROADBAND ;;
   esac
 fi
 for v in scale gain bits midnight; do
-  [[ -z ${!v} || ${!v} =~ ^[0-9]+(\.[0-9]+)?$ ]] || pis_die "--$v wants a number: ${!v}"
+  [[ -z ${!v} || ${!v} =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)$ ]] || pis_die "--$v wants a number: ${!v}"
+  [[ ${!v} != .* ]] || printf -v "$v" '0%s' "${!v}"   # .96 -> 0.96
 done
 [[ $timeout =~ ^[0-9]+$ ]] || pis_die "--timeout wants whole seconds: $timeout"
 [[ -f $icons ]] || pis_die "no such icon file: $icons"
@@ -123,7 +143,13 @@ echo "Session: $dir" >&2
 # --- frames, masters and settings ---------------------------------------------
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pi-reject-subframes.XXXXXX")
 work=""
-cleanup() { rm -rf "$tmp"; [[ -n $work ]] && rm -rf "$work"; return 0; }
+made_results=""   # a results/ folder this run made for its work folder, removed again if empty
+# shellcheck disable=SC2329  # run by trap, which ShellCheck misses inside { }
+cleanup() {
+  rm -rf "$tmp"; [[ -n $work ]] && rm -rf "$work"
+  [[ -n $made_results ]] && rmdir "$made_results" 2>/dev/null
+  return 0
+}
 trap cleanup EXIT
 trap 'echo >&2; exit 130' INT TERM
 sel=$tmp/selection.json
@@ -164,6 +190,7 @@ else w=$dir/results/.sfs-work
 fi
 # The work folder is removed at the end, so it must be this run's own.
 [[ -e $w ]] && pis_die "work folder exists (another run, or one that was killed?): $w"
+[[ $w == "$dir/results/"* && ! -e $dir/results ]] && made_results=$dir/results
 mkdir -p "$w" "$dir/analysis"
 work=$w
 result=$tmp/result.json job=$tmp/job.js
@@ -198,6 +225,12 @@ if not r["ok"]:
 rows = r["rows"]
 bad = [x for x in rows if not x["approved"]]
 print(f"Measured {len(rows)}, rejected {len(bad)}", file=sys.stderr)
+problems = len(r["notCalibrated"]) + len(r["notMeasured"])
+if os.environ.get("PI_PROGRESS") == "lines":   # the outcome for the GUI's job card
+    text = f"{os.path.basename(session)}: rejected {len(bad)} of {len(rows)} frames"
+    if problems:
+        text += f"; {problems} not calibrated or measured"
+    print(f"@result {'bad' if problems else 'ok'} {text}", file=sys.stderr)
 lines = [f"# Light frames of filter {filt} that pi-reject-subframes.sh rejected ({stamp[:8]} {stamp[9:11]}:{stamp[11:13]}).",
          "# pi-wbpp.sh does not load them. Delete a line to restore that frame, or this file for all.",
          f"# Approval: {approval}"]
@@ -216,3 +249,5 @@ print(f"Rejection list:   {rejected}", file=sys.stderr)
 print(f"Measurements CSV: {csv}", file=sys.stderr)
 sys.exit(2 if r["notCalibrated"] or r["notMeasured"] else 0)
 PY
+exit
+}

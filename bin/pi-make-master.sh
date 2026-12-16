@@ -40,9 +40,10 @@
 # By default the job goes to an open PixInsight if there is one, otherwise headless.
 #
 # Each finished master is sanity-checked (level, noise, evenness, hot pixels and change from
-# an earlier library master; for flats brightness, saturation and corner falloff) and gets
-# "Check: OK" or "Check: LOOK AT THIS" with reasons. It only warns: the master is kept and
-# the exit code doesn't change.
+# an earlier library master; for flats brightness, saturation and corner falloff; for all,
+# over 2% of pixels rejected, and the saved file read back) and the last line is
+# "Check: OK" or "Check: LOOK AT THIS" after the reasons. It only warns: the master is kept
+# and the exit code doesn't change.
 #
 # Integration settings: Average, no normalization, weights "Don't care", no rejection
 # normalization, clip low+high, no range clipping, rejection maps on, 32-bit result,
@@ -53,6 +54,16 @@
 #
 # Exit codes: 0 ok, 1 usage/environment error, 2 subs rejected or PixInsight failed, 3 timeout.
 
+#gui title "Make master"
+#gui order 30
+#gui option --type top required "label=Master" "choices=flat:Session flats,dark:Library darks,darkflat:Library dark flats,bias:Library bias"
+#gui option --year fill=year
+#gui option --no-check fresh "label=Skip the sanity check"
+#gui option --outdir folder "default=the library's YEAR folder; flat: the session's masters/" "label=Output folder"
+#gui one-of --live --headless label=PixInsight "neither=auto: the open PixInsight if there is one, otherwise a new hidden one"
+#gui option --timeout "label=Timeout (s)"
+
+{  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail
 # shellcheck source=../lib/pi-common.sh
 source "$(dirname "$(realpath "$0")")/../lib/pi-common.sh"
@@ -182,11 +193,17 @@ fi
 pis_run_pjsr "$js" "$result" "$timeout" "$slot" "$tmp/pixinsight.log" "$tmp/progress" || exit 3
 
 python3 -I - "$result" <<'PY'
-import json, sys
+import json, os, sys
 r = json.load(open(sys.argv[1]))
-for w in r.get("warnings", []):
-    print("warning:", w)
+def result(level, text):   # the outcome for the GUI's job card (see pis_result)
+    if os.environ.get("PI_PROGRESS") == "lines":
+        print(f"@result {level} {text}", file=sys.stderr)
+# The warnings, the check's problems and its verdict come last, where they are seen.
+def warnings():
+    for w in r.get("warnings", []):
+        print("warning:", w)
 if not r.get("ok"):
+    warnings()
     print("FAILED:", r.get("error", "unknown error"), file=sys.stderr)
     sys.exit(2)
 print(f"Subs:      {r['n']}  ({r['signature']})")
@@ -197,6 +214,8 @@ if "calibration" in r:
     print(f"Calibrate: {r['calibration']}")
 if r.get("dryRun"):
     print(f"Dry run, nothing written. Master would be:\n  {r['path']}")
+    warnings()
+    result("ok", f"Dry run: the subs are fine; the master would be {os.path.basename(r['path'])}")
     sys.exit(0)
 print(f"Rejected:  low {r['rejectedLowPct']:.3f}%  high {r['rejectedHighPct']:.3f}%")
 noise = f"  noise {r['noise']:.3e}" if r.get("noise") else ""
@@ -204,9 +223,23 @@ print(f"Master:    median {r['median']:.6f}  MAD {r['mad']:.3e}{noise}  range {r
 print(f"Saved:     {r['path']}")
 a = r.get("analysis")
 if a:
-    print("Check:     " + ("LOOK AT THIS" if a["issues"] else "OK"))
-    for x in a["issues"]:
-        print(f"  ! {x}")
+    print("Measured:")
     for x in a["metrics"]:
         print(f"  {x}")
+warnings()
+if a:
+    for x in a["issues"]:
+        print(f"  ! {x}")
+    n = len(a["issues"])
+    print("Check:     " + (f"LOOK AT THIS ({n} problem{'s' * (n > 1)} above)" if n else "OK"))
+name = os.path.basename(r["path"])
+nw = len(r.get("warnings", []))
+if a and a["issues"]:
+    result("warn", f"Check: LOOK AT THIS: {'; '.join(a['issues'])} ({name})")
+elif a:
+    result("warn" if nw else "ok", f"Check: OK{f', with {nw} warning(s)' if nw else ''} ({name})")
+else:
+    result("warn" if nw else "ok", f"Saved {name}, not checked (--no-check)")
 PY
+exit
+}

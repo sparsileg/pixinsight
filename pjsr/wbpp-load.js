@@ -55,12 +55,14 @@ function applyDrizzle(g) {
    };
 });
 
-// Progress: one step per operation of WBPP's queue.
+// Progress: the operation of WBPP's queue it's on, by name. The percentage counts operations;
+// pi-wbpp.sh's bar follows its time estimate instead where it has one. The label leaves the
+// count out: operations differ hugely in length, so "5/32" stalls while the bar moves.
 var executeTask = OperationQueue.prototype.executeTask;
 OperationQueue.prototype.executeTask = function (index) {
    var op = this.operations[index] && this.operations[index].operation;
    var n = this.operations.length;
-   writeProgress(100 * index / n, (index + 1) + "/" + n + " " + (op && op.name ? op.name.trim() : ""));
+   writeProgress(100 * index / n, op && op.name ? op.name.trim() : "working");
    executeTask.call(this, index);
 };
 

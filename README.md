@@ -20,12 +20,34 @@ if not.
 | [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images, processing history and notes saved), then builds its archive copy: each session folder and `.xisf` file in its own tested 7z, the rest as it is. |
 | [`bin/pi-restore-archive.sh`](bin/pi-restore-archive.sh) | Restores a project, or some of its sessions and files, from its archive copy, the backup drive or B2, checking every file against the manifest before and after. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
+| [`bin/pi-gui.sh`](bin/pi-gui.sh) | Opens a page in the browser with a form for each script, built from its help, and runs them as jobs in the background, with their progress and output. |
+
+### pi-gui.sh
+
+```
+pi-gui.sh            # start the server in the background (if it isn't running) and open a tab
+pi-gui.sh --quit     # stop it; asks first if jobs are running
+```
+
+The page lists the scripts in `bin/`. Each script's form (its arguments, options, defaults and
+exit codes) is read from the script's own help, so a new or changed script shows up without any
+change to the page. A few `#gui` lines after a script's help add what the help can't say: a
+Task dropdown of common settings, folder pickers, choices, options of which exactly one is
+needed, and questions to ask before running (see [docs/gui-design.md](docs/gui-design.md)).
+The command line under the form is what runs; you can edit it and the form follows.
+
+The server listens on 127.0.0.1 only and runs the scripts in `bin/`, nothing else, without a
+shell. Closing the tab doesn't stop it or its jobs: run `pi-gui.sh` again to get a tab back. Only
+one job at a time runs on a project. Each job's output is kept in
+`~/.cache/pixinsight-scripts/jobs/`.
 
 ### pi-new-session.sh and pi-live-copy.sh
 
-Before a night's imaging, make the session's folder. Its date is the date of the night's
-astronomical dusk, even for frames taken after midnight (the default: today, or before noon,
-yesterday):
+Before a night's imaging, make the session's folder. A project is always named OBJECT-NAME
+(`IC410-Tadpoles`), and its sessions OBJECT-FILTER-sess-DATE, with the object taken from the
+project's name; there's no way around it, so every script can rely on it. The date is the date
+of the night's astronomical dusk, even for frames taken after midnight (the default: today, or
+before noon, yesterday):
 
 ```
 pi-new-session.sh -e 300 -T -20 IC410-Tadpoles ircut     # PI_TARGETS_DIR/IC410-Tadpoles/IC410-ircut-sess-YYYYMMDD
@@ -47,7 +69,9 @@ pi-live-copy.sh --plan --once      # after the night: copy whatever is still mis
 Each frame is copied once it's whole (its size has stopped changing), to `lights/` and, if
 `PI_LIVE_STACK_DIR` is set, to the folder EZ Live Stack watches. Nothing on the ASIAIR is changed.
 The frames copied are listed in `analysis/live-copied.txt`, so a frame deleted from `lights/` is
-never copied back. It warns when no frame has come for 15 minutes (`--idle`). Renaming and
+never copied back. The ASIAIR's target must be named exactly as the session's object (`IC410`,
+not the ASIAIR's default `IC 410`); a misnamed target is refused with a reminder to rename it.
+It warns when no frame has come for 15 minutes (`--idle`). Renaming and
 moving the ASIAIR's folder to its archive folder after the session (`--finish`) is not done yet.
 
 ### pi-archive.sh
@@ -170,10 +194,11 @@ piped, redirected or captured by another script, and `PI_PROGRESS=0` turns it of
 
 #### Sanity check
 
-Each finished master is checked and reported as `Check: OK` or `Check: LOOK AT THIS` with reasons:
-level, noise, evenness, banding and hot pixels for bias, darks and dark flats, plus the change from
-an earlier library master with the same settings; brightness, saturation and corner falloff for
-flats. It only warns, and `--no-check` turns it off. The limits are first estimates, and it can't
+Each finished master is checked, and the run's last line is `Check: OK` or `Check: LOOK AT THIS`
+after the reasons: level, noise, evenness, banding and hot pixels for bias, darks and dark flats,
+plus the change from an earlier library master with the same settings; brightness, saturation and
+corner falloff for flats; and for every master, more than 2% of pixels rejected (a sub that differs
+from the rest) and the saved file read back and compared. It only warns, and `--no-check` turns it off. The limits are first estimates, and it can't
 tell whether a flat will correct your lights.
 
 Run `pi-make-master.sh --help` for all options.
@@ -235,15 +260,21 @@ synthetic sessions made by `tests/make-synthetic-session.py`. In those sessions 
 clouds, one has trailed stars and one has a bright sky, and the tests check that each is rejected
 for the right reason and left out of WBPP. `pi-archive.sh` and `pi-restore-archive.sh` are
 tested on a small synthetic project, with a local folder standing in for B2. `pi-new-session.sh`
-and `pi-live-copy.sh` are tested on a fake dark library and ASIAIR share. The timing model is
-tested on
-`tests/wbpp-sample.log`, a trimmed log of a real WBPP run.
+and `pi-live-copy.sh` are tested on a fake dark library and ASIAIR share. `tests/gui-tests.py`
+checks that every script's help and `#gui` lines can be read, and runs `pi-gui.sh`'s server in a
+scratch folder. The timing model is tested on `tests/wbpp-sample.log`, a trimmed log of a real
+WBPP run.
 
 The bash scripts are kept clean under [ShellCheck](https://www.shellcheck.net/):
 
 ```
 shellcheck install.sh bin/*.sh lib/*.sh tests/*.sh
 ```
+
+Each script in `bin/` is one `{ ... }` block that ends with `exit`, so bash reads the whole
+script before running any of it. Bash otherwise reads a script as it goes, so editing one while
+it runs (a long WBPP run, a night of live copying) could make the run execute a mangled line.
+The test suite checks that every script is written this way.
 
 ## License
 

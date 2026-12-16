@@ -2,7 +2,8 @@
 # run-tests.sh — end-to-end tests for bin/pi-make-master.sh (on synthetic subs), pi-run.sh,
 # pi-reject-subframes.sh and pi-wbpp.sh (on synthetic sessions), pi-archive.sh and
 # pi-restore-archive.sh (on a synthetic project), pi-new-session.sh and pi-live-copy.sh (on a
-# fake dark library and ASIAIR share).
+# fake dark library and ASIAIR share), and pi-gui.sh's parts that need no browser
+# (tests/gui-tests.py).
 # Needs PixInsight (runs it headless) and python3. Takes a couple of minutes.
 # Usage: tests/run-tests.sh
 
@@ -38,6 +39,19 @@ check() {  # check NAME EXPECTED_EXIT EXPECTED_OUTPUT_REGEX -- command...
   fi
 }
 gen() { python3 -I "$here/make-synthetic-subs.py" "$@"; }
+
+# Every script is one { ... } block that ends in exit, so bash reads it all before running any
+# of it: a script edited while it runs (a long WBPP run, a night of live copying) can't then
+# run a mangled line.
+for f in "$here"/../bin/*.sh; do
+  n=${f##*/}
+  if awk 'NR == 1 { next } /^\{( |$)/ { found = 1; exit } /^[^#]/ { exit } END { exit !found }' "$f" \
+     && [[ $(tail -n 2 "$f") =~ ^(exit|exec)[^$'\n']*$'\n'\}$ ]]; then
+    ok "$n is read in full before it runs"
+  else
+    bad "$n must open with { before its first command and end with exit and }"
+  fi
+done
 
 gen "$work/darkflat" 30
 gen "$work/bias" 20 --type Bias --exposure 3.2e-05
@@ -201,7 +215,7 @@ cd "$broad" || exit 1
 mkdir -p results/.sfs-work
 check "subframes: refuses a busy work folder" 1 "work folder exists" -- "${sfenv[@]}" -f ircut
 assert "busy work folder left alone" "busy work folder deleted" test -d results/.sfs-work
-rmdir results/.sfs-work
+rmdir results/.sfs-work results
 check "subframes: real run"             0 "Measured 10, rejected 3" -- "${sfenv[@]}" -f ircut
 list=$broad/analysis/rejected_ircut.txt
 rejected_ok() {
@@ -215,6 +229,7 @@ assert "cloudy, trailed, bright rejected" "wrong rejection list" rejected_ok
 assert "measurements CSV written" "no measurements CSV" \
   bash -c 'grep -q "^Index,Approved,Locked,File,Weight" "$1"/analysis/subframes_ircut_*.csv' _ "$broad"
 assert "subframes work folder removed" "subframes work folder left behind" test ! -e results/.sfs-work
+assert "subframes leaves no empty results/" "subframes left an empty results/" test ! -e results
 # shellcheck disable=SC2016
 assert "raw lights untouched" "raw lights changed" bash -c '(($(ls "$1"/lights | wc -l) == 10))' _ "$broad"
 
@@ -231,6 +246,7 @@ rm -r "$proj/final.xisf" "$proj/extras"
 sed -i '/_0005\.fit/d' "$list"
 check "wbpp: edited list restores a frame" 0 "not loading 2 frames rejected" -- "$wb" -n
 check "wbpp: CC icon from the repository" 0 "CC: CC"            -- "$wb" -n
+check "wbpp: no --output (always results/)" 1 "unknown option: --output" -- "$wb" -n --output "$work/elsewhere"
 check "wbpp: estimate from the seed"    0 "Estimated time: .*seed values" -- "$wb" -n
 check "wbpp: estimate by step"          0 "Drizzle integration +[0-9]+ s" -- "$wb" -n -v
 
@@ -539,8 +555,9 @@ check "session: --sensor chooses"        0 "294MC_gain120_60s" -- nse M99-Galaxy
 check "session: no dark matches"         1 "no master dark for 45s" -- nse M99-Galaxy ircut -d 20261208 -e 45 -T -10
 check "session: bad date"                1 "YYYYMMDD" -- nse M99-Galaxy ircut -d 20261308
 check "session: exposure needs temp"     1 "both --exposure and --temp" -- nse M99-Galaxy ircut -e 30
-check "session: --object"                0 "NGC4254-duo-sess-20261209" -- nse -o NGC4254 M99-Galaxy duo -d 20261209
-check "session: path, no targets dir"    0 "make session .*/P/X-proj/X-duo-sess-20261209" -- env PIS_CONFIG=/nonexistent "$ns" "$work/P/X-proj" duo -d 20261209 -o X
+check "session: no --object"             1 "unknown option" -- nse -o NGC4254 M99-Galaxy duo -d 20261209
+check "session: project must be OBJECT-NAME" 1 "must be OBJECT-NAME" -- nse M99 duo -d 20261209
+check "session: path, no targets dir"    0 "make session .*/P/X-proj/X-duo-sess-20261209" -- env PIS_CONFIG=/nonexistent "$ns" "$work/P/X-proj" duo -d 20261209
 
 lights=$air/ASIAIR/Autorun/Light/M99
 mkdir -p "$lights" "$air/ASIAIR/Plan/Light"
@@ -571,10 +588,24 @@ exec 7>>"$s1/analysis/live-copied.txt"; flock 7
 check "live: second run refused"         1 "another pi-live-copy.sh run" -- lce --autorun --once "$s1"
 exec 7>&-
 check "live: --plan folder"              1 "no such folder on the ASIAIR: .*/Plan/Light/M99" -- lce --plan --once "$s1"
+mkdir -p "$air/ASIAIR/Plan/Light/M 99"
+check "live: target with a space refused" 1 "saving this target as \"M 99\", not M99" -- lce --plan --once "$s1"
+check "live: ... while waiting too"     1 "rename the target in the ASIAIR to M99" -- lce --plan -i 1 --until "now + 3 seconds" "$s1"
+rmdir "$air/ASIAIR/Plan/Light/M 99"
+check "live: no --object"                1 "unknown option" -- lce --autorun -o M99 --once "$s1"
 check "live: --autorun folder"           0 "From: .*/Autorun/Light/M99" -- lce --autorun -n "$s1"
 check "live: not a session"              1 "not in a session folder" -- lce --autorun --once "$tg"
 check "live: not an ASIAIR share"        1 "not an ASIAIR image share" -- lce --autorun --once -s "$work" "$s1"
 check "live: --finish not yet"           1 "not implemented yet" -- "$lc" --finish
+
+# --- pi-gui.sh (no PixInsight or browser needed) ----------------------------------------
+while IFS= read -r line; do
+  case $line in
+    PASS\ *) ok "${line#PASS  }" ;;
+    FAIL\ *) bad "${line#FAIL  }" ;;
+    *) echo "      $line" ;;
+  esac
+done < <(python3 -I "$here/gui-tests.py" "$work/gui" 2>&1)
 
 echo; echo "$pass passed, $fail failed"
 ((fail == 0))
