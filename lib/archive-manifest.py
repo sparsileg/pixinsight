@@ -31,8 +31,13 @@ pi-restore-archive.sh; only the standard library is used.
                               become exactly the files and folders the manifest lists, each file
                               with its size and CRC32; a copied file must have its SHA-256;
                               exit 0 when it matches, 4 when not
+  files OUT                   print the file of each item, one a line
 ITEMS: --compress NAME... --copy NAME... (the project's top-level items). Each command that
 changes the manifest takes --catalog DIR and keeps DIR/PROJECT.json a copy of it.
+
+--base DIR (status, build, verify): OUT may hold only some items' files, those remade since the
+copy at DIR (the backup drive's) was made; an item's file not in OUT is taken from DIR, and
+when OUT has no manifest yet, DIR's is the earlier one.
 
 The archive digest identifies an archive copy's contents: the SHA-256 of the lines
 "SHA256  FILE" of its items, sorted by FILE in byte order, as sha256sum writes them:
@@ -181,6 +186,30 @@ def save(manifest, out, catalog):
         os.replace(tmp, path)
 
 
+def current(a):
+    """The manifest of the archive copy: OUT's, else (with --base) the base copy's."""
+    m = load(a.out)
+    if m is None and getattr(a, "base", None):
+        m = load(a.base)
+        if m is None:
+            try:
+                with open(os.path.join(a.base, MANIFEST + ".updating")) as f:
+                    m = json.load(f)
+            except OSError:
+                pass
+    return m
+
+
+def item_path(a, file):
+    """Where an item's file is: in OUT, else (with --base) in the base copy."""
+    path = os.path.join(a.out, file)
+    if not os.path.isfile(path) and getattr(a, "base", None):
+        there = os.path.join(a.base, file)
+        if os.path.isfile(there):
+            return there
+    return path
+
+
 def is_verified(m):
     v = (m or {}).get("verifications") or []
     return bool(v) and v[-1]["ok"] and v[-1].get("digest") == m.get("digest")
@@ -196,7 +225,7 @@ def unchanged(old, name, kind, a, prints=None):
     i = old.get(name)
     if not i or i["kind"] != kind:
         return None
-    path = os.path.join(a.out, i["file"])
+    path = item_path(a, i["file"])
     if not os.path.isfile(path) or os.path.getsize(path) != i["size"]:
         return None
     fp = prints[name] if prints else fingerprint(a.src, name)
@@ -204,7 +233,7 @@ def unchanged(old, name, kind, a, prints=None):
 
 
 def status(a):
-    m = load(a.out)
+    m = current(a)
     old = {i["name"]: i for i in (m or {}).get("items", [])}
     names = set()
     for name, kind in planned(a):
@@ -220,7 +249,7 @@ def status(a):
 
 
 def build(a):
-    m = load(a.out) or {}
+    m = current(a) or {}
     old = {i["name"]: i for i in m.get("items", [])}
     items = []
     for name, kind in planned(a):
@@ -267,7 +296,7 @@ def build(a):
 
 
 def verify_7z(item, a, problems):
-    archive = os.path.join(a.out, item["file"])
+    archive = item_path(a, item["file"])
     if not os.path.isfile(archive):
         problems.append("archive file missing")
         return
@@ -307,7 +336,7 @@ def same_bytes(x, y):
 
 
 def verify_copy(item, a, problems):
-    path, src = os.path.join(a.out, item["file"]), os.path.join(a.src, item["name"])
+    path, src = item_path(a, item["file"]), os.path.join(a.src, item["name"])
     if not os.path.isfile(path):
         problems.append("copied file missing")
     elif sha256(path, from_disk=True) != item["sha256"]:
@@ -330,7 +359,7 @@ def report(name, problems):
 
 
 def verify(a):
-    m = load(a.out)
+    m = current(a)
     if m is None:
         say(f"error: no manifest in {a.out}")
         return 1
@@ -374,6 +403,9 @@ def selected(m, only):
 
 def check_copy(a):
     m = load(a.out)
+    if m is None:
+        say(f"error: no {MANIFEST} in {a.out}")
+        return 5
     os.sync()
     failed = 0
     for item in selected(m, a.only) or []:
@@ -391,6 +423,16 @@ def check_copy(a):
     for n in sorted(set(os.listdir(a.location)) - known):
         say(f"  note      {n} is there but not in the archive copy (left as it is)")
     return 5 if failed else 0
+
+
+def files(a):
+    m = load(a.out)
+    if m is None:
+        say(f"error: no {MANIFEST} in {a.out}")
+        return 1
+    for i in m["items"]:
+        print(i["file"])
+    return 0
 
 
 def uploaded(a):
@@ -480,10 +522,11 @@ def check_restore(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mode", choices=["status", "build", "verify", "check-copy", "uploaded",
-                                     "record-upload", "restore-plan", "check-restore"])
+                                     "record-upload", "restore-plan", "check-restore", "files"])
     ap.add_argument("out")
     ap.add_argument("src", nargs="?", help="the project folder, or LOCATION for check-copy")
     ap.add_argument("--catalog")
+    ap.add_argument("--base")
     ap.add_argument("--commit", default="")
     ap.add_argument("--override", action="append", default=[])
     ap.add_argument("--warning", action="append", default=[])
@@ -494,13 +537,15 @@ def main():
     ap.add_argument("--only", action="append", default=[])
     a = ap.parse_args()
     a.out = os.path.abspath(a.out)
+    if a.base:
+        a.base = os.path.abspath(a.base)
     if a.mode == "check-copy":
         a.location = a.src
     elif a.src:
         a.src = os.path.abspath(a.src)
     return {"status": status, "build": build, "verify": verify, "check-copy": check_copy,
             "uploaded": uploaded, "record-upload": record_upload, "restore-plan": restore_plan,
-            "check-restore": check_restore}[a.mode](a)
+            "check-restore": check_restore, "files": files}[a.mode](a)
 
 
 if __name__ == "__main__":

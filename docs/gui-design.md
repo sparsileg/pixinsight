@@ -44,8 +44,8 @@ builds every form from what each script says about itself:
 The form is one line per field: a plain name (the `label=` hint, or one made from the
 flag), with the flag and its description in the tooltip
 (a "Descriptions" switch shows them under the fields as well), and the actual default, a
-setting's value included, as the field's grey hint. Each field keeps its last value, in the
-browser, except a fill, a field marked `fresh`, and an option that asks before running.
+setting's value included, as the field's grey hint. Each field keeps its last value (kept by the
+server, so a restart, which changes its port, doesn't lose them), except a fill, a field marked `fresh`, and an option that asks before running.
 
 So a new script with a normal help block appears in the GUI as soon as it's in `bin/`.
 Removing a script removes its form. Adding hint lines makes the form better.
@@ -70,8 +70,10 @@ One hint per line. A few examples:
 #gui option --stack folder
 #gui option --only repeat                  # comma-separated in the form: --only a --only b
 #gui option --date fill=night              # starts with this night's dusk date (fill=year: this year)
+#gui option --backup-dir fill=default      # starts filled in with its default (below), not a hint
 #gui option --no-check fresh               # starts empty every time (overrides, one-off actions)
-#gui option --dest default=$PI_ARCHIVE_DIR # the default shown in the field; $PI_X: the setting's
+#gui option --backup-dir default=$PI_BACKUP_DIR
+                                           # the default shown in the field; $PI_X: the setting's
                                            # value; "a|b": a, or b if a is empty
 #gui one-of --autorun --plan required "label=ASIAIR folder"
                                            # a dropdown named ASIAIR folder; one must be chosen
@@ -82,6 +84,9 @@ One hint per line. A few examples:
 #gui confirm --b2 "Upload to Backblaze B2?"  # ask before running with this option
 #gui omit --finish                         # leave an option out of the form
 #gui project PROJECT                       # the argument naming the project
+#gui nocwd                                 # it doesn't matter where it runs (its folder
+                                           # argument is required, resolved with realpath):
+                                           # no run-in folder in the form; jobs run in home
 #gui title "New session"                   # its name in the page's list (1-3 words)
 #gui order 10                              # its place in the page's list (default 100)
 #gui section "Other tools"                 # a line above it in the list, and a heading
@@ -113,15 +118,21 @@ One page, three areas:
   - the Task dropdown at the top;
   - the arguments and options;
   - the folder it runs in. Where the script's folder argument defaults to that folder
-    (`cwd`), the two are one field, named for the argument (Session or project);
+    (`cwd`), the two are one field, named for the argument (Session or project). Where it
+    doesn't matter where the script runs (`nocwd`), there is no such field, and its jobs run
+    in the home folder;
   - the command line, editable and kept in step with the form both ways;
   - **Dry run** (shown where the script has `-n`) and **Run** buttons;
   - the help text, folded away under the form.
 - **Right:** the jobs, running and finished. Each shows its status, elapsed time, a progress bar
-  where there is one, and its output. A **Stop** button sends Ctrl-C, so the script stops the
-  way it does in a terminal.
+  where there is one, and, while it runs without one, the line it's writing now, cut to the
+  card's width. A **Stop** button sends Ctrl-C, so the script stops the way it does in a
+  terminal.
 
-The output is shown as the script writes it, with warnings and errors highlighted. A job's exit
+A job's **Log** button opens its whole output in a window nearly as wide as the page, unwrapped
+so each line reads as the script wrote it (a **Wrap long lines** box wraps them), with warnings
+and errors highlighted. It keeps up while the job runs, names the job's log file, and has a
+**Copy** button. A dry run opens it by itself, since its plan is its output. A job's exit
 code is shown with the meaning the help gives it, for example "2: some frames could not be
 copied".
 
@@ -172,6 +183,9 @@ by this rule. The scripts' own locks stay as a second guard for anything run fro
   `~/.cache/pixinsight-scripts/jobs/`, so it outlasts the app.
 - Folder pickers browse your disk through the server, since a browser page can't see full paths.
 - History goes in `~/.config/pixinsight-scripts/gui-history.json`.
+- The form's last values, folders and the last script go in
+  `~/.config/pixinsight-scripts/gui-prefs.json`. Not in the browser's storage, which is kept per
+  port, and the server takes a new port each time it starts.
 
 ### Progress from the scripts
 
@@ -182,7 +196,7 @@ scripts would draw nothing.
 the progress helpers write plain lines such as `@progress 42 integrating` to stderr instead of
 drawing a bar. The GUI turns those lines into its bar and leaves them out of the shown output.
 
-Scripts that report no progress get a "running" spinner and their output. Nothing else changes
+Scripts that report no progress get a "running" spinner and the line they're writing. Nothing else changes
 in how the scripts behave.
 
 The outcome works the same way. With `PI_PROGRESS=lines` a script writes its outcome as

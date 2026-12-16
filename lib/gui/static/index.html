@@ -49,6 +49,21 @@
   </form>
 </dialog>
 
+<dialog id="log">
+  <div class="log-head">
+    <h2 id="log-title"></h2>
+    <span id="log-state" class="pill"></span>
+    <code id="log-cmd"></code>
+  </div>
+  <div id="log-box" class="out"><pre id="log-out"></pre><span id="log-partial" class="partial"></span></div>
+  <div class="log-foot">
+    <span class="log-file" title="Everything the job wrote is also kept in this file">Log file: <code id="log-file"></code></span>
+    <label><input type="checkbox" id="log-wrap"> Wrap long lines</label>
+    <button type="button" id="log-copy" class="quiet">Copy</button>
+    <form method="dialog"><button>Close</button></form>
+  </div>
+</dialog>
+
 <div id="stopped" hidden>
   <div><h2>pi-gui has stopped.</h2><p>You can close this tab. Run <code>pi-gui.sh</code> to start it again.</p></div>
 </div>

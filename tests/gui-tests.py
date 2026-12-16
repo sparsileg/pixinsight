@@ -47,8 +47,10 @@ def parsing(work):
     ar = by["pi-archive.sh"]
     ao = {o["long"]: o for o in ar["options"]}
     check("fresh hint", ao["--allow-incomplete"].get("fresh") and not ao["--verify"].get("fresh"))
-    sl.shown_defaults(ar, {"PI_ARCHIVE_DIR": "/arch"})
-    check("default=$PI_X shows the setting", ao["--dest"]["shown"] == "/arch", ao["--dest"])
+    sl.shown_defaults(ar, {"PI_BACKUP_DIR": "/bu"})
+    check("default=$PI_X shows the setting", ao["--backup-dir"]["shown"] == "/bu", ao["--backup-dir"])
+    check("omit hint", ao["--dest"].get("omit") and not ao["--backup-dir"].get("omit"))
+    check("fill=default hint", ao["--backup-dir"].get("fill") == "default")
     lc2 = sl.parse_script(os.path.join(ROOT, "bin", "pi-live-copy.sh"))
     sl.shown_defaults(lc2, {})
     lo = {o["long"]: o for o in lc2["options"]}
@@ -74,6 +76,9 @@ def parsing(work):
     check("cwd hint: the folder argument is the run-in folder",
           [a.get("cwd") for a in by["pi-reject-subframes.sh"]["args"]] == [True]
           and [a.get("cwd") for a in by["pi-live-copy.sh"]["args"]] == [True])
+    check("nocwd hint: no run-in folder where it doesn't matter",
+          all(by[n]["nocwd"] for n in ("pi-archive.sh", "pi-new-session.sh", "pi-restore-archive.sh"))
+          and not by["pi-wbpp.sh"]["nocwd"] and not by["pi-run.sh"]["nocwd"])
     check("an argument's label", [a.get("label") for a in by["pi-restore-archive.sh"]["args"]] == [None, "Restore to"])
     check("one-of neither=", by["pi-run.sh"]["one_of"][0]["neither"].startswith("auto: "))
     check("tasks hint", any(t["args"] == ["--no-stack", "--once"] for t in lc["tasks"]))
@@ -108,7 +113,8 @@ def parsing(work):
                        ("#gui order soon", "whole number"),
                        ("#gui option --beta required", "takes no value"),
                        ("#gui choice --alpha zz \"x\"", "isn't one of"),
-                       ("#gui arg NAME folder cwd", "cwd is for")]:
+                       ("#gui arg NAME folder cwd", "cwd is for"),
+                       ("#gui nocwd now", "takes nothing")]:
         bad = os.path.join(work, "badbin")
         os.makedirs(bad, exist_ok=True)
         for f in os.listdir(bad):
@@ -164,6 +170,13 @@ def server(work):
         check("ping", call("/api/ping")[0] == 200)
         code, d = call("/api/scripts")
         check("scripts listed", code == 200 and any(s["name"] == "pi-wbpp.sh" for s in d["scripts"]))
+        code, d = call("/api/prefs", {"set": {"pi-gui.cwd.pi-wbpp.sh": "/x/M37", "pi-gui.descs": "1"}})
+        call("/api/prefs", {"set": {"pi-gui.descs": None}})
+        code, d = call("/api/prefs")
+        check("remembered values kept by the server", code == 200 and d["prefs"] == {"pi-gui.cwd.pi-wbpp.sh": "/x/M37"}, d)
+        check("remembered values in the config folder", os.path.isfile(
+            os.path.join(env["XDG_CONFIG_HOME"], "pixinsight-scripts", "gui-prefs.json")))
+        check("prefs need set", call("/api/prefs", {"x": 1})[0] == 400)
         code, d = call("/api/run", {"cmd": "ls /", "cwd": work})
         check("only bin/ scripts run", code == 400 and "not one of the scripts" in d.get("error", ""))
 
@@ -180,6 +193,9 @@ def server(work):
         time.sleep(1.5)
         code, out = call(f"/api/jobs/{j['id']}/output?from=0")
         check("job output", code == 200 and any("Copying new frames" in x for x in out["lines"]), out)
+        running = [x for x in call("/api/jobs")[1]["jobs"] if x["id"] == j["id"]]
+        check("job card's one line of output", running and running[0]["tail"].strip()
+              and running[0]["tail"] in [x.strip() for x in out["lines"]] + [out["partial"].strip()], running)
         code, d = call("/api/quit", {})
         check("quit asks while jobs run", code == 409 and d.get("jobs"))
         call(f"/api/jobs/{j['id']}/stop", {})

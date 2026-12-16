@@ -31,6 +31,7 @@
 #gui order 10
 #gui arg PROJECT folder
 #gui project PROJECT
+#gui nocwd
 #gui option --date fill=night
 #gui arg FILTER choices=duo,ircut
 #gui option --exposure "label=Exposure (s)"

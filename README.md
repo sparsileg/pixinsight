@@ -17,8 +17,9 @@ if not.
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
 | [`bin/pi-reject-subframes.sh`](bin/pi-reject-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
 | [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. Estimates how long the run will take, and learns from each run. |
-| [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images, processing history and notes saved), then builds its archive copy: each session folder and `.xisf` file in its own tested 7z, the rest as it is. |
-| [`bin/pi-restore-archive.sh`](bin/pi-restore-archive.sh) | Restores a project, or some of its sessions and files, from its archive copy, the backup drive or B2, checking every file against the manifest before and after. |
+| [`bin/pi-process-history.sh`](bin/pi-process-history.sh) | Writes a project's processing history as readable text, `processing-history.md`, from the process icon files (`.xpsm`) saved in it: each image's steps in order, with their masks and the settings changed from PixInsight's defaults. |
+| [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images and processing history saved), then compresses it (each session folder and `.xisf` file in its own tested 7z, the rest as it is), copies it to the backup drive and/or uploads it to B2, and deletes its work copy. |
+| [`bin/pi-restore-archive.sh`](bin/pi-restore-archive.sh) | Restores a project, or some of its sessions and files, from the backup drive, B2 or a work copy, checking every file against the manifest before and after. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
 | [`bin/pi-gui.sh`](bin/pi-gui.sh) | Opens a page in the browser with a form for each script, built from its help, and runs them as jobs in the background, with their progress and output. |
 
@@ -74,28 +75,58 @@ not the ASIAIR's default `IC 410`); a misnamed target is refused with a reminder
 It warns when no frame has come for 15 minutes (`--idle`). Renaming and
 moving the ASIAIR's folder to its archive folder after the session (`--finish`) is not done yet.
 
+### pi-process-history.sh
+
+When an image is finished, save each image's history in PixInsight as a process container (drag
+it from the History Explorer to the workspace) and save the process icons into the project
+folder. Then:
+
+```
+pi-process-history.sh /mnt/work/targets/M37-Salt-and-Pepper-Cluster      # writes processing-history.md
+pi-process-history.sh -n /mnt/work/targets/M37-Salt-and-Pepper-Cluster   # prints it instead
+```
+
+Every `.xpsm` at the project's top level is read, and `processing-history.md` is written there
+again from scratch. Each process container becomes a section, in the order the images were
+processed; each step lists its mask and only the settings that differ from the process's
+defaults (curves as their points, PixelMath as its expressions, scripts by name). Filter and QE
+curve names are always listed. The defaults come from PixInsight itself: the first time a
+process is seen, or once a file is saved by a newer PixInsight, a hidden PixInsight reads them (a
+few seconds), and they are kept in `PI_PROCESS_DEFAULTS`. `--no-defaults` lists every setting
+without asking PixInsight.
+
 ### pi-archive.sh
 
-When a project is finished, `pi-archive.sh` checks it and compresses it into an archive copy in
-`PI_ARCHIVE_DIR` (or `--dest`). Run it again with `--bu` to copy that to the backup drive
-(`PI_BACKUP_DIR`) and/or `--b2` to upload it to Backblaze B2 (`PI_B2_REMOTE`, an rclone remote
-and bucket); set them in the config file.
+When a project is finished, `pi-archive.sh` checks it, compresses it into a work copy in
+`PI_ARCHIVE_DIR`, and with `--bu` copies that to the backup drive (`PI_BACKUP_DIR`, or
+`--backup-dir DIR` for one run) and/or with `--b2` uploads it to Backblaze B2 (`PI_B2_REMOTE`, an
+rclone remote and bucket); set them in the config file. In pi-gui.sh the form's *Backup folder*
+starts as `PI_BACKUP_DIR`; the work folder is only in the config file.
 
 ```
-pi-archive.sh -n /mnt/work/targets/IC410-Tadpoles         # checks only, and what would be done
-pi-archive.sh /mnt/work/targets/IC410-Tadpoles            # compress into PI_ARCHIVE_DIR/IC410-Tadpoles/
-pi-archive.sh --bu --b2 /mnt/work/targets/IC410-Tadpoles  # then copy and upload it
+pi-archive.sh -n --bu /mnt/work/targets/IC410-Tadpoles    # checks only, and what would be done
+pi-archive.sh --bu /mnt/work/targets/IC410-Tadpoles       # compress, copy to the backup drive
+pi-archive.sh --b2 /mnt/work/targets/IC410-Tadpoles       # later: upload the backup drive's copy
 ```
+
+The work copy is deleted once every copy asked for is made and checked (`--keep` keeps it); after
+a failure it is kept, so that running again only finishes the job. Later runs work from the
+backup drive's copy: `--b2` uploads it as it is (each file read back and checked against the
+manifest first), and a project changed since has only its changed sessions or files compressed
+again, which `--bu` then copies over the backup drive's copy (give `--bu` with `--b2` then, so
+the backup drive's copy is brought up to date before it is uploaded). A project archived with
+`--b2` alone is compressed again in full for a later `--bu`, so `--bu` first is the cheaper
+order.
 
 It stops, with nothing written, if there is a `flats` folder anywhere in the project (make the raw
 flats into a master flat in the session's `masters/`, then delete them; no option skips this), if
 a `results/` folder in the project or in a session has anything in it (look through it first;
 `--ignore-results` goes on anyway), or if the top level lacks at least 2 `.xisf` files (the
 stack's masters and the final image), 1 `.xpsm` (the processing history), 2 JPEGs (the final
-image and an annotated copy) and 1 `.txt` or `.md` (the processing notes); `--allow-incomplete`
-goes on without them.
+image and an annotated copy) and `processing-history.md` (the processing history as text, written
+by `pi-process-history.sh`); `--allow-incomplete` goes on without them.
 
-The copy keeps the project's folder: each session (and any other folder) becomes `SESSION.7z` and
+The archive keeps the project's folder: each session (and any other folder) becomes `SESSION.7z` and
 each top-level `.xisf` becomes `NAME.xisf.7z`, and the other files are copied as they are, so a
 single session or the final image can be taken from the backup on its own. Each 7z is tested
 before it is kept. 7z compresses raw FITS frames to about a third of their size, stacked and
@@ -112,14 +143,15 @@ so you can search all your archived projects with `jq` without the backup drive.
 
 From the fingerprints a later run knows what is already done: a project compressed and
 unchanged since is not compressed again; a session changed since is compressed again, alone;
-an item gone from the project is removed from the copy; and a run that was stopped picks up
-where it left off.
+an item gone from the project is left out of the new manifest (its old file stays on the backup
+drive and B2, which are never deleted from); and a run that was stopped picks up where it left
+off.
 
 After compressing, the copy is verified against the project: each file is read back from the
 disk (not from memory) and must match its SHA-256, each 7z must pass `7z t` and hold exactly the
 project's files with the same sizes and CRC32s, each copied file must be byte for byte the
 project's, and the project must hold nothing the copy lacks. `pi-archive.sh --verify PROJECT`
-does it again at any time.
+does it again at any time, on the work copy or, once that is gone, on the backup drive's.
 
 `--bu` and `--b2` take only a verified copy. `--bu` copies it with rsync and reads every file back
 from the drive to check its SHA-256 (a file that does not check out is copied again, once);
@@ -133,15 +165,15 @@ time per project: a second run, or a restore of the project, stops while the fir
 
 ### pi-restore-archive.sh
 
-`pi-restore-archive.sh` restores a project from its archive copy (`PI_ARCHIVE_DIR`, the default),
-the backup drive (`--from backup`), B2 (`--from b2`) or any archive copy's folder (`--from PATH`),
-into `DEST/PROJECT`. `--only` restores a single session or file.
+`pi-restore-archive.sh` restores a project from the backup drive (`PI_BACKUP_DIR`, the default),
+B2 (`--from b2`), a work copy kept by `pi-archive.sh --keep` or a failed run (`--from archive`)
+or any archive copy's folder (`--from PATH`), into `DEST/PROJECT`. `--only` restores a single session or file.
 
 ```
 pi-restore-archive.sh -n IC410-Tadpoles /mnt/work/targets                 # what would be restored
 pi-restore-archive.sh IC410-Tadpoles /mnt/work/targets                    # all of it
 pi-restore-archive.sh --from b2 --only IC410-duo-sess-20261201 IC410-Tadpoles /mnt/work/targets
-pi-restore-archive.sh --check --from backup IC410-Tadpoles /tmp           # check the backup only
+pi-restore-archive.sh --check IC410-Tadpoles /tmp                         # check the backup only
 ```
 
 Before restoring anything it checks that the manifest is whole and that every file to restore

@@ -332,21 +332,21 @@ seq 100000 >"$proj"/M99-duo-sess-20261201/lights/a.fit
 seq 200000 >"$proj"/M99-ircut-sess-20261202/lights/b.fit
 seq 50000 >"$proj/master.xisf"
 seq 60000 >"$proj/final.XISF"
-for f in history.xpsm final.jpg "final annotated.jpeg" notes.md other.pdf; do echo x >"$proj/$f"; done
+for f in history.xpsm final.jpg "final annotated.jpeg" processing-history.md other.pdf; do echo x >"$proj/$f"; done
 arch=$work/arch-dest
 copy=$arch/M99-Test
 run() { "$@" 2>&1 | tr "\n" " "; return "${PIPESTATUS[0]}"; }    # output on one line
 check "archive: dry run passes checks"   0 "Checks: OK"            -- "$ar" -n -o "$arch" "$proj"
-check "archive: no destination"          1 "no destination"        -- "$ar" "$proj"
+check "archive: no work folder"          1 "no folder for the work copy"        -- "$ar" "$proj"
 check "archive: dest inside project"     1 "can't be inside"       -- "$ar" -o "$proj/sub" "$proj"
 check "archive: project required"        1 "give one project folder" -- "$ar" -o "$arch"
 check "archive: session refused"         1 "a session, not a project" -- "$ar" -o "$arch" "$proj/M99-duo-sess-20261201"
 check "archive: non-project refused"     1 "no session folders"    -- "$ar" -o "$arch" "$work/arch-src"
 check "archive: --bu needs PI_BACKUP_DIR" 1 "set PI_BACKUP_DIR"    -- "$ar" --bu -o "$arch" "$proj"
 check "archive: --b2 needs PI_B2_REMOTE"  1 "set PI_B2_REMOTE"     -- "$ar" --b2 -o "$arch" "$proj"
-check "archive: compresses and verifies" 0 "Archive copy done.*Verified: all 9 items" -- run "$ar" -o "$arch" "$proj"
+check "archive: compresses and verifies" 0 "Work copy done.*Verified: all 9 items" -- run "$ar" -o "$arch" "$proj"
 for f in M99-duo-sess-20261201.7z M99-ircut-sess-20261202.7z master.xisf.7z final.XISF.7z \
-         history.xpsm final.jpg "final annotated.jpeg" notes.md other.pdf archive.json; do
+         history.xpsm final.jpg "final annotated.jpeg" processing-history.md other.pdf archive.json; do
   assert "archive: $f made" "archive: $f missing" test -f "$copy/$f"
 done
 # shellcheck disable=SC2016
@@ -366,7 +366,7 @@ i = {x["name"]: x for x in m["items"]}
 f = i["M99-ircut-sess-20261202"]["files"]
 assert m["project"] == "M99-Test" and len(m["items"]) == 9 and m["verifications"][-1]["ok"]
 assert f == [{"path": "M99-ircut-sess-20261202/lights/b.fit", "size": 1288895, "crc32": f[0]["crc32"]}]
-assert i["notes.md"]["kind"] == "copy" and len(i["notes.md"]["sha256"]) == 64' "$copy/archive.json"
+assert i["processing-history.md"]["kind"] == "copy" and len(i["processing-history.md"]["sha256"]) == 64' "$copy/archive.json"
 digest() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["digest"])' "$copy/archive.json"; }
 # shellcheck disable=SC2016
 assert "archive: digest is the documented sha256sum" "archive: digest differs from sha256sum" bash -c \
@@ -404,34 +404,36 @@ check "archive: stopped run resumed"     0 "kept +M99-ircut-sess-20261202\.7z \(
 bu=$work/backup
 mkdir -p "$bu/M99-Test"
 echo old >"$bu/M99-Test/old.7z"
+check "archive: work copy in backup refused" 1 "backup folder itself" -- env PI_BACKUP_DIR="$bu" "$ar" -n --bu -o "$bu" "$proj"
 check "archive: --bu refuses a foreign folder" 5 "did not make it" -- env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
 rm -r "$bu/M99-Test"
-check "archive: --bu not mounted"        1 "is the backup drive plugged in" -- env PI_BACKUP_DIR="$work/nodrive" "$ar" --bu -o "$arch" "$proj"
+check "archive: --bu not mounted"        1 "is the backup drive plugged in" -- env PI_BACKUP_DIR="$work/nodrive" "$ar" --bu --keep -o "$arch" "$proj"
 # shellcheck disable=SC2016
-check "archive: --no-verify blocks --bu"  5 "only a verified" -- bash -c 'echo y >>"$1/notes.md" && env PI_BACKUP_DIR="$2" "$3" --bu --no-verify -o "$4" "$5"' _ "$proj" "$bu" "$ar" "$arch" "$proj"
-check "archive: --bu copies and checks"  0 "Backup drive: copied and checked" -- env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+check "archive: --no-verify blocks --bu"  5 "only a verified" -- bash -c 'echo y >>"$1/processing-history.md" && env PI_BACKUP_DIR="$2" "$3" --bu --no-verify -o "$4" "$5"' _ "$proj" "$bu" "$ar" "$arch" "$proj"
+check "archive: --bu copies and checks"  0 "Backup drive: copied and checked" -- env PI_BACKUP_DIR="$bu" "$ar" --bu --keep -o "$arch" "$proj"
 # shellcheck disable=SC2016
 assert "archive: backup holds the copy" "archive: backup differs" bash -c \
   'diff -r -x archive.json "$1" "$2" && grep -q "\"to\": \"backup\"" "$2/archive.json"' _ "$copy" "$bu/M99-Test"
-check "archive: --bu again skipped"      0 "already there"         -- env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+check "archive: --bu again skipped"      0 "already there"         -- env PI_BACKUP_DIR="$bu" "$ar" --bu --keep -o "$arch" "$proj"
 # a backup file damaged with its size and time kept: rsync skips it, the check catches it,
 # the second pass (by contents) copies it again
 printf 'X' | dd of="$bu/M99-Test/final.XISF.7z" bs=1 seek=100 conv=notrunc status=none
 touch -r "$copy/final.XISF.7z" "$bu/M99-Test/final.XISF.7z"
-echo z >>"$proj/notes.md"
+echo z >>"$proj/processing-history.md"
 check "archive: damaged backup recopied" 0 "DIFFERS +final\.XISF\.7z.*Copying again.*copied and checked" \
-  -- run env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+  -- run env PI_BACKUP_DIR="$bu" "$ar" --bu --keep -o "$arch" "$proj"
 
 # --b2, with a local folder standing in for the bucket
 b2=$work/fake-b2
 mkdir -p "$b2/M99-Test" && echo old >"$b2/M99-Test/x"
-check "archive: --b2 refuses a foreign folder" 5 "did not make it" -- env PI_B2_REMOTE="$b2" "$ar" --b2 -o "$arch" "$proj"
+check "archive: --b2 refuses a foreign folder" 5 "did not make it" -- env PI_B2_REMOTE="$b2" "$ar" --b2 --keep -o "$arch" "$proj"
 rm -r "$b2/M99-Test"
-check "archive: --bu --b2 together"      0 "already there.*uploaded and checked" -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 -o "$arch" "$proj"
+check "archive: --bu --b2 together"      0 "already there.*uploaded and checked" -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 --keep -o "$arch" "$proj"
 # shellcheck disable=SC2016
 assert "archive: B2 holds the copy" "archive: B2 copy differs" bash -c \
   'diff -r "$1" "$2" && diff "$1/archive.json" "$3/archive.json" && grep -q "\"to\": \"b2\"" "$2/archive.json"' _ "$copy" "$b2/M99-Test" "$bu/M99-Test"
-check "archive: --b2 again skipped"      0 "B2: this archive copy is already there" -- env PI_B2_REMOTE="$b2" "$ar" --b2 -o "$arch" "$proj"
+check "archive: --b2 again skipped"      0 "B2: this archive is already there" -- env PI_B2_REMOTE="$b2" "$ar" --b2 --keep -o "$arch" "$proj"
+assert "archive: --keep keeps the work copy" "archive: work copy deleted despite --keep" test -f "$copy/archive.json"
 
 # an update of both copies stopped part way (rsync and "rclone copy" fail): the old manifests
 # are set aside as archive.json.updating, so neither copy looks complete; the next run finishes
@@ -441,14 +443,14 @@ printf '#!/bin/sh\nexit 1\n' >"$fakebin/rsync"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$1" = copy ] && exit 1\nexec %q "$@"\n' "$(command -v rclone)" >"$fakebin/rclone"
 chmod +x "$fakebin/rsync" "$fakebin/rclone"
-echo w >>"$proj/notes.md"
+echo w >>"$proj/processing-history.md"
 check "archive: stopped update fails"    5 "backup copy failed.*upload failed" \
-  -- run env PATH="$fakebin:$PATH" PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 -o "$arch" "$proj"
+  -- run env PATH="$fakebin:$PATH" PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 --keep -o "$arch" "$proj"
 # shellcheck disable=SC2016
 assert "archive: stopped update marked" "archive: stopped update looks complete" bash -c \
   'for d; do test ! -e "$d/archive.json" && test -f "$d/archive.json.updating" || exit 1; done' _ "$bu/M99-Test" "$b2/M99-Test"
 check "archive: stopped update finished" 0 "Backup drive: copied and checked.*B2: uploaded and checked" \
-  -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 -o "$arch" "$proj"
+  -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 --keep -o "$arch" "$proj"
 # shellcheck disable=SC2016
 assert "archive: update marker gone" "archive: update marker left" bash -c \
   'for d; do test -f "$d/archive.json" && test ! -e "$d/archive.json.updating" || exit 1; done' _ "$bu/M99-Test" "$b2/M99-Test"
@@ -475,16 +477,16 @@ check "restore: dry run lists, writes nothing" 0 "restore +M99-duo-sess-20261201
 assert "restore: dry run wrote nothing" "restore: dry run wrote something" test ! -e "$rd/a/M99-Test"
 check "restore: name, not a path"        1 "not a path"            -- "$rs" "$proj" "$rd/a"
 check "restore: no such copy"            1 "no archive copy of M99-Nope" -- "$rs" M99-Nope "$rd/a"
-check "restore: all from the archive copy" 0 "Catalog: +the same archive copy.*Restored: 8 item\(s\), each checked" -- run "$rs" M99-Test "$rd/a"
+check "restore: all from the backup drive" 0 "Catalog: +the same archive copy.*Restored: 8 item\(s\), each checked" -- run "$rs" M99-Test "$rd/a"
 assert "restore: restored as the project" "restore: restored differs from the project" diff -r "$proj" "$rd/a/M99-Test"
 assert "restore: no work folder left" "restore: work folder left" test ! -e "$rd/a/M99-Test/.restore-work"
 check "restore: never overwrites"        1 "never overwritten.*M99-duo-sess-20261201" -- run "$rs" M99-Test "$rd/a"
 check "restore: unknown item"            1 "not in the archive: nope"  -- "$rs" --only nope M99-Test "$rd/b"
-check "restore: one session from the backup" 0 "Restored: 1 item" -- "$rs" --from backup --only M99-ircut-sess-20261202 M99-Test "$rd/b"
+check "restore: one session from the work copy" 0 "Restored: 1 item" -- "$rs" --from archive --only M99-ircut-sess-20261202 M99-Test "$rd/b"
 # shellcheck disable=SC2016
 assert "restore: only that session" "restore: more than that session" bash -c \
   'test "$(ls -A "$1")" = M99-ircut-sess-20261202 && diff -r "$2/M99-ircut-sess-20261202" "$1/M99-ircut-sess-20261202"' _ "$rd/b/M99-Test" "$proj"
-check "restore: the rest beside it"      0 "Restored: 2 item" -- "$rs" --from backup --only final.XISF --only notes.md M99-Test "$rd/b"
+check "restore: the rest beside it"      0 "Restored: 2 item" -- "$rs" --from backup --only final.XISF --only processing-history.md M99-Test "$rd/b"
 check "restore: all from B2"             0 "Downloading from B2.*Restored: 8 item" -- run "$rs" --from b2 M99-Test "$rd/c"
 assert "restore: B2 restore as the project" "restore: B2 restore differs" diff -r "$proj" "$rd/c/M99-Test"
 check "restore: --check the backup"      0 "Checked: the copy is whole" -- "$rs" --check --from backup M99-Test "$rd/d"
@@ -521,16 +523,131 @@ assert "restore: only the good items restored" "restore: the bad item was restor
   'test ! -e "$1/M99-duo-sess-20261201" && test -d "$1/M99-ircut-sess-20261202" && test ! -e "$1/.restore-work"' _ "$rd/f/M99-Test"
 unset PI_ARCHIVE_DIR PI_BACKUP_DIR PI_B2_REMOTE
 
+# the work copy deleted once every copy asked for is made; later runs work from the backup
+# drive's copy
+check "archive: work copy deleted"       0 "already there.*Work copy deleted" -- run env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+assert "archive: work copy gone" "archive: work copy left" test ! -e "$copy"
+check "archive: unchanged, from the backup" 0 "Nothing changed since the backup drive's copy.*already there" \
+  -- run env PI_BACKUP_DIR="$bu" "$ar" --bu -o "$arch" "$proj"
+assert "archive: no work copy made" "archive: a work copy was made" test ! -e "$copy"
+check "archive: --verify the backup copy" 0 "Verifying .*/backup/M99-Test.*Verified: all 8 items" \
+  -- run env PI_BACKUP_DIR="$bu" "$ar" --verify -o "$arch" "$proj"
+b2b=$work/fake-b2-other    # a bucket this archive hasn't gone to yet
+check "archive: --b2 from the backup copy" 0 "before uploading.*verified +master\.xisf\.7z.*from .*/backup/M99-Test.*B2: uploaded and checked" \
+  -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2b" "$ar" --b2 -o "$arch" "$proj"
+# shellcheck disable=SC2016
+assert "archive: B2 matches the backup" "archive: B2 differs from the backup" bash -c \
+  'diff -r "$1" "$2" && grep -q "fake-b2-other" "$1/archive.json"' _ "$bu/M99-Test" "$b2b/M99-Test"
+assert "archive: still no work copy" "archive: a work copy was made" test ! -e "$copy"
+# a change: only the changed item goes into the work copy; B2 alone can't take that
+echo v >>"$proj/processing-history.md"
+check "archive: changed item only"       5 "kept +M99-duo.*copy \(changed\) +processing-history\.md.*Verified: all 8 items.*give --bu too.*Work copy kept" \
+  -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --b2 -o "$arch" "$proj"
+assert "archive: work copy holds the change only" "archive: work copy holds more" \
+  test "$(find "$copy" -mindepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')" = "archive.json processing-history.md "
+check "archive: partial work copy finished" 0 "Backup drive: copied and checked.*B2: uploaded and checked.*Work copy deleted" \
+  -- run env PI_BACKUP_DIR="$bu" PI_B2_REMOTE="$b2" "$ar" --bu --b2 -o "$arch" "$proj"
+# shellcheck disable=SC2016
+assert "archive: both copies brought up to date" "archive: a copy is out of date" bash -c \
+  'test ! -e "$4" && diff -r "$1" "$2" && cmp "$3/processing-history.md" "$1/processing-history.md"' \
+  _ "$bu/M99-Test" "$b2/M99-Test" "$proj" "$copy"
+mkdir -p "$rd/g"
+check "restore: default is the backup drive" 0 "Restore from: .*/backup/M99-Test.*Checked: the copy is whole" \
+  -- run env PI_BACKUP_DIR="$bu" "$rs" --check M99-Test "$rd/g"
+
 # the checks
 echo r >"$proj/M99-duo-sess-20261201/results/r"
 check "archive: full results stops"      2 "M99-duo-sess-20261201/results$" -- "$ar" -n -o "$arch" "$proj"
+check "archive: names the option"        2 "Fix them, or give --ignore-results to go on" -- "$ar" -n -o "$arch" "$proj"
 check "archive: --ignore-results goes on" 0 "WARNING \(going on\): results" -- "$ar" -n --ignore-results -o "$arch" "$proj"
 mkdir -p "$proj/M99-ircut-sess-20261202/data/Flats"
+check "archive: empty flats folder fine" 0 "WARNING \(going on\): results" -- "$ar" -n --ignore-results -o "$arch" "$proj"
+echo f >"$proj/M99-ircut-sess-20261202/data/Flats/f.fit"
 check "archive: flats folder stops"      2 "M99-ircut-sess-20261202/data/Flats$" -- "$ar" -n --ignore-results --allow-incomplete -o "$arch" "$proj"
-rmdir "$proj/M99-ircut-sess-20261202/data/Flats"
-rm "$proj/notes.md" "$proj/final.jpg" "$proj/master.xisf" "$proj/history.xpsm"
-check "archive: missing files listed"    2 "1 \.xisf.*no \.xpsm.*1 JPEG.*no \.txt or \.md" -- run "$ar" -n --ignore-results -o "$arch" "$proj"
+check "archive: no option skips flats"   2 "no option skips them" -- "$ar" -n --ignore-results --allow-incomplete -o "$arch" "$proj"
+check "archive: says which option helps" 2 "--ignore-results would skip 1, but no option skips the other 1" -- "$ar" -n -o "$arch" "$proj"
+rm -r "$proj/M99-ircut-sess-20261202/data/Flats"
+rm "$proj/processing-history.md" "$proj/final.jpg" "$proj/master.xisf" "$proj/history.xpsm"
+check "archive: missing files listed"    2 "1 \.xisf.*no \.xpsm.*1 JPEG.*no processing-history\.md" -- run "$ar" -n --ignore-results -o "$arch" "$proj"
 check "archive: --allow-incomplete"      0 "WARNING \(going on\): no \.xpsm" -- "$ar" -n --ignore-results --allow-incomplete -o "$arch" "$proj"
+
+# --- pi-process-history.sh (no PixInsight needed: the defaults are already cached) ---------
+ph=$here/../bin/pi-process-history.sh hp=$work/hist-proj hd=$work/hist-defaults.json
+mkdir -p "$hp"
+cat >"$hp/m99.xpsm" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Generated on 2026-12-16T05:39:57.000Z
+PixInsight Core 1.9.6 (x64)
+-->
+<xpsm version="1.0" xmlns="http://www.pixinsight.com/xpsm">
+   <instance class="ProcessContainer" id="m99_processing_instance">
+      <instance class="ImageIdentifier" version="256" enabled="true">
+         <time start="2026-12-16T02:15:00.000Z" span="0.01"/>
+         <parameter id="id" value="results"/>
+      </instance>
+      <instance class="BlurXTerminator" version="1" enabled="true">
+         <time start="2026-12-16T02:20:00.000Z" span="10"/>
+         <parameter id="correct_only" value="false"/>
+         <parameter id="sharpen_stars" value="0.50"/>
+      </instance>
+      <instance class="CurvesTransformation" version="256" enabled="true">
+         <time start="2026-12-16T03:00:00.000Z" span="0.2"/>
+         <table id="K" rows="3">
+            <tr><td id="x" value="0.00000"/><td id="y" value="0.00000"/></tr>
+            <tr><td id="x" value="0.35900"/><td id="y" value="0.58000"/></tr>
+            <tr><td id="x" value="1.00000"/><td id="y" value="1.00000"/></tr>
+         </table>
+         <parameter id="Kt" value="AkimaSubsplines"/>
+         <table id="R" rows="2">
+            <tr><td id="x" value="0.00000"/><td id="y" value="0.00000"/></tr>
+            <tr><td id="x" value="1.00000"/><td id="y" value="1.00000"/></tr>
+         </table>
+         <parameter id="Rt" value="AkimaSubsplines"/>
+         <mask id="star_mask" inverted="true" deleted="true"/>
+      </instance>
+      <instance class="Script" version="256" enabled="true">
+         <time start="2026-12-16T03:10:00.000Z" span="5"/>
+         <parameter id="filePath" value="$PXI_SRCDIR/scripts/AdP/ImageSolver.js"/>
+         <table id="parameters" rows="2">
+            <tr><td id="id">solver_catalog</td><td id="value">Gaia DR3</td></tr>
+            <tr><td id="id">metadata_focal</td><td id="value">806.0</td></tr>
+         </table>
+      </instance>
+   </instance>
+   <instance class="PixelMath" id="PixelMath_instance" version="256" enabled="false">
+      <parameter id="expression">$T*2</parameter>
+      <parameter id="useSingleExpression" value="true"/>
+   </instance>
+</xpsm>
+XML
+python3 -I - "$hd" <<'PY'
+import json, sys
+json.dump({"core": "1.9.6", "classes": {
+  "BlurXTerminator": '<instance class="BlurXTerminator" id="B"><parameter id="correct_only" value="true"/><parameter id="sharpen_stars" value="0.50"/></instance>',
+  "CurvesTransformation": '<instance class="CurvesTransformation" id="C"><table id="K" rows="2"><tr><td id="x" value="0"/><td id="y" value="0"/></tr><tr><td id="x" value="1"/><td id="y" value="1"/></tr></table><parameter id="Kt" value="AkimaSubsplines"/><table id="R" rows="2"><tr><td id="x" value="0"/><td id="y" value="0"/></tr><tr><td id="x" value="1"/><td id="y" value="1"/></tr></table><parameter id="Rt" value="AkimaSubsplines"/></instance>',
+  "PixelMath": '<instance class="PixelMath" id="P"><parameter id="useSingleExpression" value="true"/></instance>'}},
+  open(sys.argv[1], "w"))
+PY
+phe() { env PI_PROCESS_DEFAULTS="$hd" "$ph" "$@"; }
+check "history: project required"        1 "give one project folder" -- phe
+check "history: no .xpsm"                 2 "no \.xpsm files"   -- phe "$work/arch-src"
+check "history: dry run prints"           0 "# Processing history: hist-proj" -- phe -n "$hp"
+assert "history: dry run writes nothing" "history: dry run wrote the file" test ! -e "$hp/processing-history.md"
+check "history: written"                  0 "Written: .*processing-history\.md" -- phe --headless "$hp"
+hcheck() { assert "history: $1" "history: no $1" grep -qE -- "$2" "$hp/processing-history.md"; }
+hcheck "section named from container"   '^## 1\. m99_processing$'
+# shellcheck disable=SC2016
+hcheck "steps in order"                 '^1\. \*\*ImageIdentifier\*\*: image named `results`'
+hcheck "script by name, solver summary" '^4\. \*\*ImageSolver \(script\)\*\*: catalogue: Gaia DR3; focal length: 806 mm'
+hcheck "only changed settings"          '^2\. \*\*BlurXTerminator\*\*: correct only: off$'
+# shellcheck disable=SC2016
+hcheck "curve points, identity hidden"  '^3\. \*\*CurvesTransformation\*\* \(mask `star_mask` inverted \(since deleted\)\): RGB/K: 0\.359 → 0\.580$'
+# shellcheck disable=SC2016
+hcheck "loose icons, disabled, expression" '^1\. \*\*PixelMath\*\* \(disabled\): `\$T\*2`$'
+# shellcheck disable=SC2016
+assert "history: --no-defaults lists everything" "history: --no-defaults hid settings" bash -c \
+  '"$1" -n --no-defaults "$2" 2>/dev/null | grep -q "sharpen stars: 0.50"' _ "$ph" "$hp"
 
 # --- pi-new-session.sh and pi-live-copy.sh (no PixInsight needed) -------------------------
 ns=$here/../bin/pi-new-session.sh lc=$here/../bin/pi-live-copy.sh

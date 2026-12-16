@@ -16,7 +16,8 @@ and, optionally, in "#gui" hint lines after the help block (see docs/gui-design.
                      top: the field goes first in the form; required: the form wants a value;
                      the form keeps each field's last value, except:
                      fresh: start empty every time (an override, a one-off action);
-                     fill=NAME: start with a value the page works out (see FILLS);
+                     fill=NAME: start with a value the page works out (see FILLS;
+                     fill=default: the default itself, as a value filled in, not a hint);
                      default=TEXT: the default to show, in place of the help's; $PI_X in it is
                      the config's value, and "a|b" means a, or b if a is empty
   #gui one-of --a --b [required] ["label=Name"] ["neither=Label: tooltip"]
@@ -28,6 +29,8 @@ and, optionally, in "#gui" hint lines after the help block (see docs/gui-design.
   #gui omit --long                              leave --long out of the form
   #gui project NAME                             the argument naming the project, for the
                                                 one-job-per-project rule
+  #gui nocwd                                    it doesn't matter where it runs: no run-in
+                                                folder in the form; jobs run in the home folder
   #gui task "Name" --opt VALUE ...              an entry of the Task dropdown
   #gui title "Words"                            its name in the page's list (1-3 words)
   #gui order N                                  its place in the page's list (default 100)
@@ -50,9 +53,9 @@ OPTION_RE = re.compile(r"^\s+(?:-(\w), )?(--[A-Za-z0-9][\w-]*)"
                        r"(?: ([A-Z][A-Z0-9_.]*(?:\.\.\.)?))?(?:\s+(.*))?$")
 DEFAULT_RE = re.compile(r"\(default:?\s+([^()]*(?:\([^()]*\)[^()]*)*)\)")
 HINT_WORDS = {"arg", "option", "one-of", "confirm", "omit", "project", "task", "hide", "order",
-              "title", "section", "choice"}
+              "title", "section", "choice", "nocwd"}
 # night: the date (YYYYMMDD) of this night's dusk: today, or before noon, yesterday; year: this year
-FILLS = {"night", "year"}
+FILLS = {"night", "year", "default"}
 # A default from the help that is no use as a field's hint: one naming a setting, or "see below".
 VAGUE_DEFAULT_RE = re.compile(r"PI_[A-Z_]+|config|see below|lib/")
 
@@ -188,7 +191,7 @@ def parse_script(path):
     script = {"name": name, "summary": summary, "help": "\n".join(help_lines),
               "args": args, "options": options, "exit_codes": parse_exit_codes(help_lines),
               "one_of": [], "confirm": {}, "tasks": [], "project": None, "hide": False,
-              "order": 100, "title": "", "section": None}
+              "nocwd": False, "order": 100, "title": "", "section": None}
     apply_hints(script, rest)
     return script
 
@@ -303,6 +306,10 @@ def apply_hints(script, lines):
             script["section"] = words[0] if words else ""
         elif kind == "hide":
             script["hide"] = True
+        elif kind == "nocwd":
+            if words:
+                raise ScriptError(f"{name}: {where}: nocwd takes nothing after it")
+            script["nocwd"] = True
         elif kind == "task":
             if not words:
                 raise ScriptError(f"{name}: {where}: give the task's name")
@@ -311,6 +318,8 @@ def apply_hints(script, lines):
             if parsed["unknown"]:
                 raise ScriptError(f"{name}: {where}: not options of the script: {' '.join(parsed['unknown'])}")
             script["tasks"].append({"name": words[0], "args": tokens})
+    if script["nocwd"] and any(a.get("cwd") for a in script["args"]):
+        raise ScriptError(f"{name}: #gui nocwd: an argument is cwd, so where it runs matters")
 
 
 def read_config(root):

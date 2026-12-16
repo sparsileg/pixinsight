@@ -59,6 +59,10 @@ CONFIG = os.path.dirname(os.environ.get("PIS_CONFIG") or os.path.join(
     "pixinsight-scripts", "config"))
 STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or CACHE, "pi-gui.json")
 HISTORY = os.path.join(CONFIG, "gui-history.json")
+# The form's remembered values. Kept here, not in the browser: the server takes a new port each
+# time it starts, and a browser keeps a page's storage per port.
+PREFS = os.path.join(CONFIG, "gui-prefs.json")
+PREFS_LOCK = threading.Lock()
 JOBLOGS = os.path.join(CACHE, "jobs")
 MAX_LINES = 20000
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
@@ -138,6 +142,9 @@ class Job:
                 self.status = "stopped"
             else:
                 self.status = "ok" if code == 0 else "failed"
+            if self.status == "ok" and self.progress:
+                # A finished job is all done, whatever the script's estimate had reached.
+                self.progress = {"pct": 100, "label": "finished"}
             self.log.write(f"# exit {code}\n")
             self.log.close()
 
@@ -159,8 +166,20 @@ class Job:
                 "project": self.project, "started": self.started, "ended": self.ended,
                 "status": self.status, "exit": self.exit, "meaning": meaning,
                 "progress": self.progress, "lines": self.base + len(self.lines),
+                "tail": self.tail(),
                 "results": self.outcome(),
                 "stops": self.stops, "log": self.log_path}
+
+    def tail(self):
+        """The line the script is writing, or else its last line: the card's one line of output."""
+        with self.lock:
+            part = ANSI.sub("", self.partial.rstrip("\r").rsplit("\r", 1)[-1]).strip()
+            if part:
+                return part
+            for line in reversed(self.lines[-20:]):
+                if line.strip():
+                    return line.strip()
+        return ""
 
     def outcome(self):
         """The lines for the card: the script's own, else the last error once it has failed."""
@@ -285,6 +304,31 @@ def add_history(cmd, cwd):
     os.replace(tmp, HISTORY)
 
 
+def load_prefs():
+    try:
+        with open(PREFS, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_prefs(changes):
+    """Set each key to its value (a string), or remove it (None)."""
+    with PREFS_LOCK:
+        d = load_prefs()
+        for k, v in changes.items():
+            if v is None:
+                d.pop(str(k), None)
+            else:
+                d[str(k)] = str(v)
+        os.makedirs(CONFIG, exist_ok=True)
+        tmp = PREFS + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=1, sort_keys=True)
+        os.replace(tmp, PREFS)
+
+
 def browse(path, files):
     path = os.path.realpath(os.path.expanduser(path or "~"))
     while not os.path.isdir(path):
@@ -397,6 +441,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, j.output(int(q.get("from", 0) or 0)))
         if url.path == "/api/history":
             return self.send(200, {"history": load_history()})
+        if url.path == "/api/prefs":
+            return self.send(200, {"prefs": load_prefs()})
         if url.path == "/api/browse":
             return self.send(200, browse(q.get("path"), q.get("files") == "1"))
         return self.send(404, {"error": "not found"})
@@ -421,6 +467,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(404, {"error": "no such job"})
             j.stop()
             return self.send(200, j.summary())
+        if url.path == "/api/prefs":
+            changes = b.get("set")
+            if not isinstance(changes, dict):
+                return self.send(400, {"error": "give set: {key: value or null}"})
+            try:
+                set_prefs(changes)
+            except OSError as e:
+                return self.send(500, {"error": str(e)})
+            return self.send(200, {"ok": True})
         if url.path == "/api/clear":
             with jobs.lock:
                 for jid in [i for i, j in jobs.jobs.items() if j.status != "running"]:

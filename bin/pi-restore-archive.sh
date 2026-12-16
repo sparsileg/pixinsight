@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # pi-restore-archive.sh — restore a project from an archive copy made by pi-archive.sh: from the
-# local archive copy, the backup drive or Backblaze B2, all of it or only some items, checking
+# backup drive, Backblaze B2 or a work copy, all of it or only some items, checking
 # every file before and after.
 #
 # Usage: pi-restore-archive.sh [options] PROJECT DEST
 #   PROJECT                the project's name, as archived (e.g. IC410-Tadpoles)
 #   DEST                   the folder to restore into, as DEST/PROJECT
-#       --from WHERE       the copy to restore from: archive (default: PI_ARCHIVE_DIR/PROJECT),
-#                          backup (PI_BACKUP_DIR/PROJECT), b2 (PI_B2_REMOTE/PROJECT), or the
-#                          path of an archive copy's folder
+#       --from WHERE       the copy to restore from: backup (default: PI_BACKUP_DIR/PROJECT),
+#                          b2 (PI_B2_REMOTE/PROJECT), archive (the work copy,
+#                          PI_ARCHIVE_DIR/PROJECT, kept only with pi-archive.sh --keep or after
+#                          a failed run), or the path of an archive copy's folder
 #       --only ITEM        restore only this item: a session folder, a top-level file such as
-#                          final.xisf or notes.md (as the project had it, without .7z); give it
-#                          again for more items
+#                          final.xisf or processing-history.md (as the project had it, without
+#                          .7z); give it again for more items
 #       --check            only check the copy (each file's SHA-256 against its manifest),
 #                          restoring nothing; from B2, the files are downloaded into DEST first
 #   -n, --dry-run          show what would be restored, and exit
@@ -45,9 +46,10 @@
 #gui section
 #gui arg DEST folder "label=Restore to"
 #gui project PROJECT
+#gui nocwd
 #gui option --only repeat fresh "label=Only these items"
-#gui option --from top "label=Restore from" "choices=archive:Archive copy,backup:Backup drive,b2:Backblaze B2" default=archive
-#gui task "Check the archive copy only" --from archive --check
+#gui option --from top "label=Restore from" "choices=backup:Backup drive,b2:Backblaze B2,archive:Work copy" default=backup
+#gui task "Check the backup drive's copy only" --from backup --check
 #gui option --check "label=Check only"
 
 {  # read in full before any of it runs, so editing this file can't break a run
@@ -58,7 +60,7 @@ pis_load_config
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-from=archive only=() check=false dry=false args=()
+from=backup only=() check=false dry=false args=()
 while (($#)); do
   case "$1" in
     --from)       pis_need_value "$@"; from=$2; shift 2 ;;

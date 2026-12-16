@@ -14,7 +14,9 @@
 #   PI_WORK_DIR          pi-reject-subframes.sh work folder (default: the session's
 #                        results/.sfs-work)
 #   PI_TIMINGS           pi-wbpp.sh's timing model (default: timings.json beside the config file)
-#   PI_ARCHIVE_DIR       where pi-archive.sh builds a project's archive copy (no default)
+#   PI_PROCESS_DEFAULTS  pi-process-history.sh's cache of PixInsight's process defaults (default:
+#                        process-defaults.json beside the config file)
+#   PI_ARCHIVE_DIR       where pi-archive.sh builds a project's work copy (no default)
 #   PI_BACKUP_DIR        pi-archive.sh --bu: the backup drive's archive folder (no default)
 #   PI_B2_REMOTE         pi-archive.sh --b2: rclone remote and bucket, e.g. b2:bucket (no default)
 #   PI_ARCHIVE_CATALOG   pi-archive.sh's catalog of manifests (default: archive-catalog/ beside
@@ -35,7 +37,7 @@ pis_load_config() {
   local v vars=(PI_EXE PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY
                 PI_WBPP_ICONS PI_SITE_MIDNIGHT PI_WORK_DIR PI_TIMINGS PI_ARCHIVE_DIR
                 PI_ARCHIVE_CATALOG PI_BACKUP_DIR PI_B2_REMOTE PI_TARGETS_DIR PI_ASIAIR_DIR
-                PI_LIVE_STACK_DIR)
+                PI_LIVE_STACK_DIR PI_PROCESS_DEFAULTS)
   local -A env_set=()
   for v in "${vars[@]}"; do [[ -n ${!v+x} ]] && env_set[$v]=${!v}; done
   # shellcheck source=/dev/null
@@ -44,6 +46,7 @@ pis_load_config() {
   PI_EXE=${PI_EXE:-/opt/PixInsight/bin/PixInsight.sh}
   PI_WBPP_ICONS=${PI_WBPP_ICONS:-$PIS_ROOT/pjsr/cosmetic-correction.xpsm}
   PI_TIMINGS=${PI_TIMINGS:-$(dirname "$PIS_CONFIG")/timings.json}
+  PI_PROCESS_DEFAULTS=${PI_PROCESS_DEFAULTS:-$(dirname "$PIS_CONFIG")/process-defaults.json}
   PI_ARCHIVE_CATALOG=${PI_ARCHIVE_CATALOG:-$(dirname "$PIS_CONFIG")/archive-catalog}
   if [[ -n ${PI_LIBRARY_ROOT:-} ]]; then
     PI_BIAS_LIBRARY=${PI_BIAS_LIBRARY:-$PI_LIBRARY_ROOT/BiasLibrary}
