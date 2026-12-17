@@ -44,7 +44,7 @@
 #gui arg SESSION folder cwd
 #gui one-of --autorun --plan required "label=ASIAIR folder"
 #gui omit --finish
-#gui option --source folder "default=$PI_ASIAIR_DIR|the mounted ASIAIR share" "label=ASIAIR share"
+#gui option --source folder "default=$PI_ASIAIR_DIR|mounted automatically (pi-mount-asiair.sh)" "label=ASIAIR share"
 #gui option --stack folder "default=$PI_LIVE_STACK_DIR|none" "label=Live stack folder"
 #gui task "Tonight: keep copying, and feed the live stack"
 #gui task "Catch up once: copy what's there now into lights/, then stop" --no-stack --once
