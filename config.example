@@ -50,7 +50,9 @@ PI_LIBRARY_ROOT=/path/to/AstroLibrary
 #PI_ARCHIVE_CATALOG=/path/to/archive-catalog
 
 # pi-live-copy.sh: the ASIAIR's image share, if not the one the file manager mounted under
-# /run/user/UID/gvfs (or /mnt/asiair); and the folder a live stack watches. (Autorun or Plan
-# is given each time: --autorun or --plan.)
+# /run/user/UID/gvfs (or /mnt/asiair, or the one pi-mount-asiair.sh mounts); and the folder a
+# live stack watches. (Autorun or Plan is given each time: --autorun or --plan.)
 #PI_ASIAIR_DIR=/mnt/asiair
+# pi-mount-asiair.sh (and pi-live-copy.sh, when it finds no share): the share to mount
+#PI_ASIAIR_URL="smb://asiair@asiair.local/Udisk Images"
 #PI_LIVE_STACK_DIR=/path/to/live-stack

@@ -13,6 +13,7 @@ if not.
 |---|---|
 | [`bin/pi-new-session.sh`](bin/pi-new-session.sh) | Makes an imaging session's folder (`lights/`, `flats/`, `masters/`, `analysis/`) under its project and copies in the matching master dark from the library. |
 | [`bin/pi-live-copy.sh`](bin/pi-live-copy.sh) | During capture, copies each finished light frame from the ASIAIR into the session's `lights/` and the folder a live stack watches. |
+| [`bin/pi-mount-asiair.sh`](bin/pi-mount-asiair.sh) | Mounts the ASIAIR's image share as a local folder through KDE's kio-fuse (no sudo) and prints the folder. |
 | [`bin/pi-make-master.sh`](bin/pi-make-master.sh) | Builds a library master (bias, dark, dark flat) or an imaging session's master flat, and files it under a consistent name. |
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
 | [`bin/pi-reject-subframes.sh`](bin/pi-reject-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
@@ -59,8 +60,9 @@ It copies the master dark for that exposure and set point (newest year) into `ma
 dark flat or bias is copied: `pi-make-master.sh` takes the matching dark flat from the library
 when it makes the session's master flat.
 
-While the ASIAIR captures, open its image share in the file manager (or set `PI_ASIAIR_DIR`) and,
-from the session folder:
+While the ASIAIR captures, from the session folder (it mounts the ASIAIR's share itself with
+`pi-mount-asiair.sh`, `smb://asiair@asiair.local/Udisk Images` unless `PI_ASIAIR_URL` says
+otherwise; or set `PI_ASIAIR_DIR`):
 
 ```
 pi-live-copy.sh --autorun          # or --plan: one is required; Ctrl-C or --until 05:30 stops

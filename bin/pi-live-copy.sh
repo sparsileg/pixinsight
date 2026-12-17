@@ -12,7 +12,8 @@
 #                        look in the wrong one)
 #   -s, --source DIR     the ASIAIR's image share, holding ASIAIR/ (default: PI_ASIAIR_DIR,
 #                        else the share as the file manager mounted it under
-#                        /run/user/UID/gvfs, else /mnt/asiair if mounted)
+#                        /run/user/UID/gvfs, else /mnt/asiair if mounted, else the share
+#                        pi-mount-asiair.sh mounts)
 #   -l, --stack DIR      the live stack's folder (default: PI_LIVE_STACK_DIR)
 #       --no-stack       copy into lights/ only
 #   -i, --interval SEC   how often to look for new frames (default 30)
@@ -123,7 +124,8 @@ if [[ -z $source ]]; then
   elif mountpoint -q /mnt/asiair 2>/dev/null; then
     source=/mnt/asiair
   else
-    pis_die "no ASIAIR share found: open it in the file manager (smb://asiair/), or use --source"
+    source=$("$PIS_ROOT/bin/pi-mount-asiair.sh" --quiet) ||
+      pis_die "no ASIAIR share found, and pi-mount-asiair.sh couldn't mount it (above); or use --source"
   fi
 fi
 [[ -d $source/ASIAIR ]] || pis_die "not an ASIAIR image share (no ASIAIR/ folder): $source"
