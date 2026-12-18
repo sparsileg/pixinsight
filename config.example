@@ -55,4 +55,7 @@ PI_LIBRARY_ROOT=/path/to/AstroLibrary
 #PI_ASIAIR_DIR=/mnt/asiair
 # pi-mount-asiair.sh (and pi-live-copy.sh, when it finds no share): the share to mount
 #PI_ASIAIR_URL="smb://asiair@asiair.local/Udisk Images"
+# pi-mount-asiair.sh: the link it points at the mounted share, whose folder under /run/user
+# changes each login (default ~/cloud/asiair; set it empty for no link)
+#PI_ASIAIR_LINK=~/cloud/asiair
 #PI_LIVE_STACK_DIR=/path/to/live-stack

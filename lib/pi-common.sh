@@ -27,6 +27,8 @@
 #                        /run/user/UID/gvfs, else /mnt/asiair, else pi-mount-asiair.sh's)
 #   PI_ASIAIR_URL        pi-mount-asiair.sh: the share to mount (default
 #                        smb://asiair@asiair.local/Udisk Images)
+#   PI_ASIAIR_LINK       pi-mount-asiair.sh: a link it points at the mounted share (default
+#                        ~/cloud/asiair; empty: no link)
 #   PI_LIVE_STACK_DIR    pi-live-copy.sh: the folder a live stack watches (no default)
 # Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pixinsight-scripts/config,
 # a bash file of VAR=value lines (see config.example).
@@ -39,7 +41,7 @@ pis_load_config() {
   local v vars=(PI_EXE PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY
                 PI_WBPP_ICONS PI_SITE_MIDNIGHT PI_WORK_DIR PI_TIMINGS PI_ARCHIVE_DIR
                 PI_ARCHIVE_CATALOG PI_BACKUP_DIR PI_B2_REMOTE PI_TARGETS_DIR PI_ASIAIR_DIR
-                PI_LIVE_STACK_DIR PI_PROCESS_DEFAULTS PI_ASIAIR_URL)
+                PI_LIVE_STACK_DIR PI_PROCESS_DEFAULTS PI_ASIAIR_URL PI_ASIAIR_LINK)
   local -A env_set=()
   for v in "${vars[@]}"; do [[ -n ${!v+x} ]] && env_set[$v]=${!v}; done
   # shellcheck source=/dev/null
