@@ -2,6 +2,10 @@
 """select-lights.py — pick the light frames of one filter and work out the camera settings.
 
 Usage: select-lights.py DIR EXT FILTER MIDNIGHT SCALE GAIN BITS
+       select-lights.py --filter-of DIR EXT
+
+--filter-of prints the FILTER of the first light frame below DIR (in sorted order) and exits 0;
+exits 4 if there is no light frame, or the first has no FILTER.
 
 EXT is fit, xisf or empty (both). MIDNIGHT, SCALE, GAIN and BITS override what is worked out from the
 frames' headers; pass "" to work it out. What neither gives gets a nominal value (scale 1, gain 1,
@@ -120,11 +124,9 @@ def find_masters(top, want_filter, exposures):
     return {"bias": one(found["bias"]), "dark": one(darks), "flat": one(flats), "problems": problems}
 
 
-def main():
-    top, ext, want_filter, o_midnight, o_scale, o_gain, o_bits = sys.argv[1:8]
-    wanted = EXTS[ext] if ext else EXTS["fit"] + EXTS["xisf"]
-    files, rigs, skipped, exposures = [], {}, {"other filter": 0, "not a light": 0}, set()
-    found = {"scale": [], "gain": [], "midnight": []}
+def images(top, wanted):
+    """(path, header) of each image file below TOP with an extension in WANTED, in sorted order,
+    leaving out masters and the results, masters and dot folders."""
     for root, dirs, names in os.walk(top):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d.lower() not in ("results", "masters"))
         for name in sorted(names):
@@ -132,31 +134,56 @@ def main():
             if not lower.endswith(wanted) or lower.startswith("master"):
                 continue
             path = os.path.join(root, name)
-            h = xisf_header(path) if lower.endswith(EXTS["xisf"]) else fits_header(path)
-            imagetyp = h.get("IMAGETYP", "")
-            if not ("light" in imagetyp.lower() or (not imagetyp and os.path.basename(root).lower() == "lights")):
-                skipped["not a light"] += 1
-                continue
-            if h.get("FILTER", "").lower() != want_filter.lower():
-                skipped["other filter"] += 1
-                continue
-            telescope, camera = h.get("TELESCOP", ""), h.get("INSTRUME", "")
-            pixel, focal = number(h.get("XPIXSZ")), number(h.get("FOCALLEN"))
-            scale = number(o_scale) or (206.264806 * pixel / focal if pixel and focal else None)
-            gain = number(o_gain) or number(h.get("EGAIN"))
-            midnight = number(o_midnight)
-            lon = number(h.get("SITELONG"))
-            if midnight is None and lon is not None:
-                midnight = round(-lon / 15) % 24
-            for k, v in (("scale", scale), ("gain", gain), ("midnight", midnight)):
-                if v is not None:
-                    found[k].append(v)
-            r = rigs.setdefault((telescope, camera), {"files": 0, "first": path})
-            r["files"] += 1
-            files.append(path)
-            exptime = number(h.get("EXPTIME") or h.get("EXPOSURE"))
-            if exptime is not None:
-                exposures.add(exptime)
+            yield path, xisf_header(path) if lower.endswith(EXTS["xisf"]) else fits_header(path)
+
+
+def is_light(path, h):
+    imagetyp = h.get("IMAGETYP", "")
+    return "light" in imagetyp.lower() or (not imagetyp and os.path.basename(os.path.dirname(path)).lower() == "lights")
+
+
+def filter_of(top, ext):
+    """The FILTER of the first light frame below TOP, or None."""
+    for path, h in images(top, EXTS[ext] if ext else EXTS["fit"] + EXTS["xisf"]):
+        if is_light(path, h):
+            return h.get("FILTER", "").strip() or None
+    return None
+
+
+def main():
+    if sys.argv[1:2] == ["--filter-of"]:
+        f = filter_of(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
+        if f:
+            print(f)
+        sys.exit(0 if f else 4)
+    top, ext, want_filter, o_midnight, o_scale, o_gain, o_bits = sys.argv[1:8]
+    wanted = EXTS[ext] if ext else EXTS["fit"] + EXTS["xisf"]
+    files, rigs, skipped, exposures = [], {}, {"other filter": 0, "not a light": 0}, set()
+    found = {"scale": [], "gain": [], "midnight": []}
+    for path, h in images(top, wanted):
+        if not is_light(path, h):
+            skipped["not a light"] += 1
+            continue
+        if h.get("FILTER", "").lower() != want_filter.lower():
+            skipped["other filter"] += 1
+            continue
+        telescope, camera = h.get("TELESCOP", ""), h.get("INSTRUME", "")
+        pixel, focal = number(h.get("XPIXSZ")), number(h.get("FOCALLEN"))
+        scale = number(o_scale) or (206.264806 * pixel / focal if pixel and focal else None)
+        gain = number(o_gain) or number(h.get("EGAIN"))
+        midnight = number(o_midnight)
+        lon = number(h.get("SITELONG"))
+        if midnight is None and lon is not None:
+            midnight = round(-lon / 15) % 24
+        for k, v in (("scale", scale), ("gain", gain), ("midnight", midnight)):
+            if v is not None:
+                found[k].append(v)
+        r = rigs.setdefault((telescope, camera), {"files": 0, "first": path})
+        r["files"] += 1
+        files.append(path)
+        exptime = number(h.get("EXPTIME") or h.get("EXPOSURE"))
+        if exptime is not None:
+            exposures.add(exptime)
 
     if not files:
         raise NoFrames(f"no {ext + ' ' if ext else ''}light frames with FILTER '{want_filter}' below {top}"

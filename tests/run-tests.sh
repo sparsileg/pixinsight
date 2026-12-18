@@ -200,6 +200,13 @@ check "subframes: bias, dark by exposure, flat by filter" 0 \
 cd "$proj" || exit 1
 check "subframes: project skips sessions" 0 "T-ircut-sess-20261209.*no light frames with filter duo: skipped" \
   -- bash -c '"$@" 2>&1 | tr "\n" " "' _ "${sfenv[@]}" -f duo -n
+check "subframes: auto, each session's filter" 0 \
+  "T-duo-sess-20261208 Filter: duo \(from the session name\).*T-ircut-sess-20261209 Filter: ircut \(from the session name\).*Median < 1\.5\*MedianMedian" \
+  -- bash -c '"$@" 2>&1 | tr "\n" " "' _ "${sfenv[@]}" -f auto -n
+mkdir -p "$work/plain" && cp -r "$narrow/lights" "$narrow/masters" "$work/plain/"
+check "subframes: auto from the FILTER keyword" 0 "Filter: duo \(from the first light frame's FILTER\)" \
+  -- "${sfenv[@]}" -f auto -n "$work/plain"
+rm -rf "$work/plain"
 cd "$bare" || exit 1
 check "subframes: nominal settings"     0 '1\.0000"/px, gain 1\.0000 e-/ADU, 16-bit, local midnight 0 UTC' -- "${sfenv[@]}" -f duo -n
 check "subframes: notes the nominal ones" 0 "note: no XPIXSZ and FOCALLEN.*note: no EGAIN.*note: no SITELONG" \

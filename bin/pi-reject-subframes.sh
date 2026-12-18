@@ -5,7 +5,8 @@
 # Usage: pi-reject-subframes.sh -f FILTER [options] [FOLDER]
 #   FOLDER               a session, or a project folder: each of its sessions in turn
 #                        (default: the folder it's run in)
-#   -f, --filter NAME    the frames' FILTER, e.g. duo or ircut (required)
+#   -f, --filter NAME    the frames' FILTER, e.g. duo or ircut, or auto: each session's own
+#                        (required)
 #   -x, --ext TYPE       only fit or only xisf frames (default: both)
 #   -a, --approval EXPR  approval expression, or standard (the default: one expression for
 #                        narrowband filters, another for the rest, below)
@@ -35,6 +36,10 @@
 # Inside a session folder (NAME-sess-YYYYMMDD, or a folder in it) that session is done; in a
 # folder holding sessions, each session in turn.
 #
+# With -f auto, each session's filter is the one in its name (OBJECT-FILTER-sess-YYYYMMDD);
+# for a folder not named that way, the FILTER of its first light frame. So a project with duo
+# and ircut sessions is done in one run, each session with its own filter.
+#
 # Approval, on the calibrated frames (XMedian: the median of X over the session's frames):
 #   narrowband (duo, ha, oiii, sii and the like):  Eccentricity < 0.9 && Stars > 0.5*StarsMedian
 #   other filters (ircut, L, R, G, B...):          the same && Median < 1.5*MedianMedian
@@ -56,7 +61,8 @@
 #gui title "Reject subframes"
 #gui order 40
 #gui arg FOLDER folder "label=Session or project" cwd
-#gui option --filter choices=duo,ircut required
+#gui option --filter "choices=auto:Auto,duo,ircut" required
+#gui choice --filter auto "each session's filter: the one in the session's name (OBJECT-FILTER-sess-DATE), else the FILTER of its first light frame. A project's sessions are each done with their own filter."
 #gui option --ext choices=fit,xisf "label=File type"
 #gui option --icons file default=$PI_WBPP_ICONS "label=Icon file"
 #gui option --approval "choices=standard:Standard" default=standard "label=Approval"
@@ -102,15 +108,10 @@ while (($#)); do
   esac
 done
 ((${#args[@]} <= 1)) || { usage >&2; exit 1; }
-[[ -n $filter ]] || { usage >&2; pis_die "give the filter: -f duo or -f ircut"; }
+[[ -n $filter ]] || { usage >&2; pis_die "give the filter: -f duo, -f ircut or -f auto"; }
+[[ ${filter,,} == auto ]] && filter=auto
 [[ $ext == fits ]] && ext=fit
 [[ -z $ext || $ext == fit || $ext == xisf ]] || { usage >&2; pis_die "-x wants fit or xisf"; }
-if [[ -z $approval || $approval == standard ]]; then
-  case ${filter,,} in
-    duo|ha|h-alpha|halpha|oiii|o3|sii|s2|*extreme*|*enhance*|*ultimate*|*nbz*|alp-t*) approval=$APPROVAL_NARROWBAND ;;
-    *) approval=$APPROVAL_BROADBAND ;;
-  esac
-fi
 for v in scale gain bits midnight; do
   [[ -z ${!v} || ${!v} =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)$ ]] || pis_die "--$v wants a number: ${!v}"
   [[ ${!v} != .* ]] || printf -v "$v" '0%s' "${!v}"   # .96 -> 0.96
@@ -125,7 +126,8 @@ pis_find_scope "$dir"
 dir=$scope_dir
 # A project: each session in turn, by running this script on it.
 if [[ $scope_kind == project ]]; then
-  opts=(-f "$filter" -a "$approval" -i "$icons" -t "$template" --timeout "$timeout")
+  opts=(-f "$filter" -i "$icons" -t "$template" --timeout "$timeout")
+  [[ -n $approval ]] && opts+=(-a "$approval")
   [[ -n $ext ]] && opts+=(-x "$ext")
   for v in scale gain bits midnight; do [[ -n ${!v} ]] && opts+=("--$v" "${!v}"); done
   $dry && opts+=(-n)
@@ -139,6 +141,28 @@ if [[ $scope_kind == project ]]; then
   exit "$status"
 fi
 echo "Session: $dir" >&2
+if [[ $filter == auto ]]; then
+  name=${dir##*/} base=${dir##*/}; base=${base%-sess-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]}
+  if [[ $base != "$name" && $base == *-* && -n ${base##*-} ]]; then
+    filter=${base##*-}
+    echo "Filter: $filter (from the session name)" >&2
+  else
+    code=0
+    filter=$(python3 -I "$PIS_ROOT/lib/select-lights.py" --filter-of "$dir" "$ext") || code=$?
+    if ((code == 4)) && [[ -n ${PIS_SKIP_EMPTY:-} ]]; then
+      echo "  no ${ext:+$ext }light frames with a FILTER: skipped" >&2
+      exit 0
+    fi
+    ((code == 0)) || pis_die "-f auto: no filter in the folder's name, and no ${ext:+$ext }light frame with a FILTER below $dir"
+    echo "Filter: $filter (from the first light frame's FILTER)" >&2
+  fi
+fi
+if [[ -z $approval || $approval == standard ]]; then
+  case ${filter,,} in
+    duo|ha|h-alpha|halpha|oiii|o3|sii|s2|*extreme*|*enhance*|*ultimate*|*nbz*|alp-t*) approval=$APPROVAL_NARROWBAND ;;
+    *) approval=$APPROVAL_BROADBAND ;;
+  esac
+fi
 
 # --- frames, masters and settings ---------------------------------------------
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pi-reject-subframes.XXXXXX")
