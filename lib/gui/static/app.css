@@ -106,6 +106,8 @@ input[type="checkbox"] { accent-color: var(--primary-color); }
 #pxproject { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
 #pxproject.none { color: var(--text-secondary); }
 .f-ctl .project-name { font-family: var(--mono); font-size: .92rem; overflow-wrap: anywhere; }
+.view-select { min-width: 18rem; font-family: var(--mono); }
+.view-select.need { border-color: var(--warning-color); }
 .f-ctl .project-name.none { color: var(--warning-color); font-family: inherit; }
 .appearance select { font-size: .88rem; padding-block: .28rem; }
 

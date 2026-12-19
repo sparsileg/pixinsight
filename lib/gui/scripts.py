@@ -10,7 +10,7 @@ and, optionally, in "#gui" hint lines after the help block (see docs/gui-design.
                      cwd: an optional folder argument that defaults to the folder the script
                      runs in; the form shows one field for both (the folder it runs in);
                      view: an image's identifier in the PixInsight project (#gui pxproject):
-                     the form offers the project's images
+                     a dropdown of the project's images (also for an option taking a value)
   #gui option --long [folder|file] [choices=a,b] [repeat] [fresh] [fill=NAME] [default=TEXT]
                      ["label=Words"] [top] [required] [invert] [other]
                      label=: the field's name in the form (else one made from --long or NAME);
@@ -222,7 +222,7 @@ def apply_hints(script, lines):
         for w in words:
             if w in ("folder", "file"):
                 target["pick"] = w
-            elif w == "view" and "long" not in target:
+            elif w == "view":
                 target["view"] = True
             elif w == "repeat" and "long" in target:
                 target[w] = True

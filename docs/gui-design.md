@@ -94,8 +94,8 @@ One hint per line. A few examples:
 #gui project PROJECT                       # the argument naming the project
 #gui pxproject                             # it works on the PixInsight project chosen at
                                            # the top of the page (PI_PROJECT)
-#gui arg VIEW view                         # an image in that project: the field offers the
-                                           # project's view identifiers
+#gui arg VIEW view                         # an image in that project: a dropdown of the
+                                           # project's images (options taking a value too)
 #gui nocwd                                 # it doesn't matter where it runs (its folder
                                            # argument is required, resolved with realpath):
                                            # no run-in folder in the form; jobs run in home
