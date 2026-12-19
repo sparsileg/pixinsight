@@ -25,7 +25,8 @@
 #
 # Usage: pi-make-master.sh [-t TYPE] [-y YEAR] [options]
 #   -t, --type TYPE     bias | dark | darkflat | flat (default: flat, in a session or on flat subs)
-#   -y, --year YEAR     year for the name and default folder (required except for flat)
+#   -y, --year YEAR     library year: the master goes in that year's folder of the master
+#                       library and has the year in its name (required except for flat)
 #   -o, --outdir DIR    output folder (default: <library for TYPE>/YEAR, see
 #                       lib/pi-common.sh; flat: the session's masters/)
 #       --no-check      skip the sanity check of the finished master
@@ -58,7 +59,7 @@
 #gui order 30
 #gui option --type top required "label=Master" "choices=flat:Session flats,dark:Library darks,darkflat:Library dark flats,bias:Library bias"
 #gui option --year fill=year
-#gui option --no-check fresh "label=Skip the sanity check"
+#gui option --no-check fresh invert "label=Check the finished master"
 #gui option --outdir folder "default=the library's YEAR folder; flat: the session's masters/" "label=Output folder"
 #gui one-of --live --headless label=PixInsight "neither=auto: the open PixInsight if there is one, otherwise a new hidden one"
 #gui option --timeout "label=Timeout (s)"

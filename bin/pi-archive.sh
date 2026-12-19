@@ -94,15 +94,15 @@
 #gui nocwd
 #gui omit --dest
 #gui option --backup-dir folder fill=default default=$PI_BACKUP_DIR "label=Backup folder"
-#gui option --allow-incomplete fresh
-#gui option --ignore-results fresh
+#gui option --allow-incomplete fresh "label=Archive even if top-level files are missing"
+#gui option --ignore-results fresh "label=Archive even if results/ isn't empty"
 #gui option --keep fresh "label=Keep the work copy"
 #gui confirm --bu "Copy the archive to the backup drive?"
 #gui confirm --b2 "Upload the archive to Backblaze B2?"
 #gui option --bu "label=Copy to backup drive"
 #gui option --b2 "label=Upload to B2"
 #gui option --verify "label=Verify again only"
-#gui option --no-verify "label=Skip verifying"
+#gui option --no-verify invert "label=Verify the work copy"
 
 {  # read in full before any of it runs, so editing this file can't break a run
 set -euo pipefail

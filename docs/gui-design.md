@@ -72,6 +72,7 @@ One hint per line. A few examples:
 #gui option --date fill=night              # starts with this night's dusk date (fill=year: this year)
 #gui option --backup-dir fill=default      # starts filled in with its default (below), not a hint
 #gui option --no-check fresh               # starts empty every time (overrides, one-off actions)
+#gui option --no-stack invert "label=Also copy to the live stack"   # ticked by default; unticked gives --no-stack
 #gui option --backup-dir default=$PI_BACKUP_DIR
                                            # the default shown in the field; $PI_X: the setting's
                                            # value; "a|b": a, or b if a is empty

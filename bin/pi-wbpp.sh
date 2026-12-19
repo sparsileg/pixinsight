@@ -45,14 +45,14 @@
 #gui order 50
 #gui arg FOLDER folder "label=Session or project" cwd
 #gui option --icons file default=$PI_WBPP_ICONS "label=Icon file"
-#gui option --no-learn fresh "label=Don't learn timings"
+#gui option --no-learn fresh invert "label=Learn timings from this run"
 #gui omit --learn
 #gui option --gui "label=Open in a PixInsight window"
-#gui task "Run WBPP"
+#gui task "Run WBPP with rejections"
 #gui task "Run WBPP with every frame (no rejections)" --no-reject
 #gui option --template "label=Icon name"
 #gui option --all "label=Raw flats too"
-#gui option --no-reject "label=Keep rejected frames"
+#gui option --no-reject "label=Use rejected frames"
 #gui option --timeout "label=Timeout (s)"
 #gui option --verbose "label=Show the estimate's steps"
 

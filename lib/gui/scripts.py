@@ -10,10 +10,12 @@ and, optionally, in "#gui" hint lines after the help block (see docs/gui-design.
                      cwd: an optional folder argument that defaults to the folder the script
                      runs in; the form shows one field for both (the folder it runs in)
   #gui option --long [folder|file] [choices=a,b] [repeat] [fresh] [fill=NAME] [default=TEXT]
-                     ["label=Words"] [top] [required]
+                     ["label=Words"] [top] [required] [invert]
                      label=: the field's name in the form (else one made from --long or NAME);
                      choices=a:Words,b: a dropdown entry can be named too (no commas in the name);
                      top: the field goes first in the form; required: the form wants a value;
+                     invert: for a --no-x flag, a box ticked by default, labelled positively;
+                     unticking it gives the flag;
                      the form keeps each field's last value, except:
                      fresh: start empty every time (an override, a one-off action);
                      fill=NAME: start with a value the page works out (see FILLS;
@@ -216,7 +218,7 @@ def apply_hints(script, lines):
                 target[w] = True
             elif w == "cwd" and "long" not in target:
                 target["cwd"] = True
-            elif w in ("fresh", "top", "required") and (w == "fresh" or "long" in target):
+            elif w in ("fresh", "top", "required", "invert") and (w == "fresh" or "long" in target):
                 target[w] = True
             elif w.startswith("label="):
                 target["label"] = w[6:]
@@ -261,6 +263,8 @@ def apply_hints(script, lines):
             if ("choices" in o or "pick" in o or "fill" in o or "gui_default" in o
                     or o.get("repeat") or o.get("required")) and not o["value"]:
                 raise ScriptError(f"{name}: {where}: {o['long']} takes no value")
+            if o.get("invert") and o["value"]:
+                raise ScriptError(f"{name}: {where}: invert is for an option that takes no value")
         elif kind == "one-of":
             required = "required" in words
             neither = [w[8:] for w in words if w.startswith("neither=")]

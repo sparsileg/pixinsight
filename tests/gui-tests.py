@@ -82,6 +82,7 @@ def parsing(work):
     check("an argument's label", [a.get("label") for a in by["pi-restore-archive.sh"]["args"]] == [None, "Restore to"])
     check("one-of neither=", by["pi-run.sh"]["one_of"][0]["neither"].startswith("auto: "))
     check("tasks hint", any(t["args"] == ["--no-stack", "--once"] for t in lc["tasks"]))
+    check("invert hint", [o.get("invert") for o in lc["options"] if o["long"] == "--no-stack"] == [True])
     check("--help not an option", "--help" not in opts)
     run = {o["long"] for o in by["pi-run.sh"]["options"]}
     check("options from the Usage line", {"--live", "--headless", "--timeout"} <= run)

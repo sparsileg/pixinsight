@@ -48,7 +48,7 @@
 #gui option --stack folder "default=$PI_LIVE_STACK_DIR|none" "label=Live stack folder"
 #gui task "Tonight: keep copying, and feed the live stack"
 #gui task "Catch up once: copy what's there now into lights/, then stop" --no-stack --once
-#gui option --no-stack "label=No live stack"
+#gui option --no-stack invert "label=Also copy to the live stack"
 #gui option --interval "label=Check every (s)"
 #gui option --idle "label=Idle warning (min)"
 #gui option --until "label=Stop at"
