@@ -102,6 +102,11 @@ input[type="checkbox"] { accent-color: var(--primary-color); }
            padding: .2rem .7rem; border: 1px solid var(--border-color); border-radius: 2rem; background: transparent; cursor: pointer; }
 .running b { color: var(--primary-color); }
 .appearance { display: flex; gap: var(--sp-2); }
+.pxproject { display: flex; gap: .2rem; align-items: center; }
+#pxproject { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
+#pxproject.none { color: var(--text-secondary); }
+.f-ctl .project-name { font-family: var(--mono); font-size: .92rem; overflow-wrap: anywhere; }
+.f-ctl .project-name.none { color: var(--warning-color); font-family: inherit; }
 .appearance select { font-size: .88rem; padding-block: .28rem; }
 
 .banner { position: fixed; top: 3.6rem; left: 50%; transform: translateX(-50%); z-index: 40; max-width: min(60rem, 90vw);

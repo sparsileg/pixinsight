@@ -18,6 +18,7 @@ if not.
 | [`bin/pi-compare-rejection.sh`](bin/pi-compare-rejection.sh) | Compares ImageIntegration's pixel-rejection algorithms on your own calibration subs and reports which gives the best master. |
 | [`bin/pi-reject-subframes.sh`](bin/pi-reject-subframes.sh) | Calibrates each session's lights into a work folder, measures them with SubframeSelector and lists the clearly bad frames in the session's `analysis/rejected_FILTER.txt`. |
 | [`bin/pi-wbpp.sh`](bin/pi-wbpp.sh) | Runs WBPP headless on a session or project, leaving out the rejected frames; WBPP does the weighting. Estimates how long the run will take, and learns from each run. |
+| [`bin/pi-correct.sh`](bin/pi-correct.sh) | Runs BlurXTerminator (correct only), then SpectrophotometricFluxCalibration on an image in the chosen PixInsight project, named by its identifier, and saves the project with both steps in the image's history. |
 | [`bin/pi-process-history.sh`](bin/pi-process-history.sh) | Writes a project's processing history as readable text, `processing-history.md`, from the process icon files (`.xpsm`) saved in it: each image's steps in order, with their masks and the settings changed from PixInsight's defaults. |
 | [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images and processing history saved), then compresses it (each session folder and `.xisf` file in its own tested 7z, the rest as it is), copies it to the backup drive and/or uploads it to B2, and deletes its work copy. |
 | [`bin/pi-restore-archive.sh`](bin/pi-restore-archive.sh) | Restores a project, or some of its sessions and files, from the backup drive, B2 or a work copy, checking every file against the manifest before and after. |
@@ -76,6 +77,25 @@ never copied back. The ASIAIR's target must be named exactly as the session's ob
 not the ASIAIR's default `IC 410`); a misnamed target is refused with a reminder to rename it.
 It warns when no frame has come for 15 minutes (`--idle`). Renaming and
 moving the ASIAIR's folder to its archive folder after the session (`--finish`) is not done yet.
+
+### pi-correct.sh
+
+The project scripts work inside a PixInsight project. Choose the project once, with the
+**Project** button at the top of pyx's page (or `PI_PROJECT`, see `config.example`); after
+that the commands name only an image, by its identifier in PixInsight's view list:
+
+```
+pi-correct.sh MasterLight_ircut                  # BXT (correct only), then SPFC, broadband
+pi-correct.sh --narrowband MasterLight_duo       # SPFC for a dual-band filter (Ha and OIII)
+pi-correct.sh --no-spfc MasterLight_ircut        # BXT only
+```
+
+A hidden PixInsight loads the project, runs the steps and saves it as a new copy beside it; only
+if every step worked does the copy take the project's place, so a failure leaves the project as
+it was. Close the project in PixInsight first (saving it there afterwards would undo this). SPFC
+needs the image plate-solved (WBPP's masters are) and uses the Gaia databases set up in the
+usual PixInsight. Broadband SPFC uses PixInsight's default filters, the Sony colour sensor
+curves with a UV/IR-cut filter.
 
 ### pi-process-history.sh
 

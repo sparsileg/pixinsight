@@ -92,6 +92,10 @@ One hint per line. A few examples:
 #gui confirm --b2 "Upload to Backblaze B2?"  # ask before running with this option
 #gui omit --finish                         # leave an option out of the form
 #gui project PROJECT                       # the argument naming the project
+#gui pxproject                             # it works on the PixInsight project chosen at
+                                           # the top of the page (PI_PROJECT)
+#gui arg VIEW view                         # an image in that project: the field offers the
+                                           # project's view identifiers
 #gui nocwd                                 # it doesn't matter where it runs (its folder
                                            # argument is required, resolved with realpath):
                                            # no run-in folder in the form; jobs run in home
@@ -175,6 +179,15 @@ The project is worked out from the job's command:
 A hint says which argument names the project where that isn't clear:
 `#gui project PROJECT`. A job with no project, such as building a library master, isn't limited
 by this rule. The scripts' own locks stay as a second guard for anything run from a terminal.
+
+### The PixInsight project
+
+Scripts that work inside a PixInsight project (`#gui pxproject`, such as `pi-correct.sh`) don't
+take its path: the page has one PixInsight project, chosen with the **Project** button in the top
+bar and kept in `~/.config/pyx/project`, where the scripts read it too (`PI_PROJECT` in the
+environment wins over it; the config file's is used when none is chosen). Their forms show it and take only image
+identifiers, with the project's images offered. A job is given the project as it was when it
+started, and only one job at a time runs on a PixInsight project.
 
 ## How it's built
 

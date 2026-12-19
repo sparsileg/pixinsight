@@ -6,9 +6,11 @@ Each bin/pi-*.sh describes itself in its help block (line 2 to the first blank l
   - the option lines just under it: "  -x, --long VALUE   description (default: ...)"
   - "Exit codes: 0 ok, 1 ..., 2 ..."
 and, optionally, in "#gui" hint lines after the help block (see docs/gui-design.md):
-  #gui arg NAME [folder|file] [choices=a,b] [fresh] [default=TEXT] ["label=Words"] [cwd]
+  #gui arg NAME [folder|file|view] [choices=a,b] [fresh] [default=TEXT] ["label=Words"] [cwd]
                      cwd: an optional folder argument that defaults to the folder the script
-                     runs in; the form shows one field for both (the folder it runs in)
+                     runs in; the form shows one field for both (the folder it runs in);
+                     view: an image's identifier in the PixInsight project (#gui pxproject):
+                     the form offers the project's images
   #gui option --long [folder|file] [choices=a,b] [repeat] [fresh] [fill=NAME] [default=TEXT]
                      ["label=Words"] [top] [required] [invert] [other]
                      label=: the field's name in the form (else one made from --long or NAME);
@@ -33,6 +35,9 @@ and, optionally, in "#gui" hint lines after the help block (see docs/gui-design.
   #gui omit --long                              leave --long out of the form
   #gui project NAME                             the argument naming the project, for the
                                                 one-job-per-project rule
+  #gui pxproject                                it works on the PixInsight project chosen at the
+                                                top of the page (PI_PROJECT): the form shows it,
+                                                and one job at a time works on it
   #gui nocwd                                    it doesn't matter where it runs: no run-in
                                                 folder in the form; jobs run in the home folder
   #gui task "Name" --opt VALUE ...              an entry of the Task dropdown
@@ -58,7 +63,7 @@ OPTION_RE = re.compile(r"^\s+(?:-(\w), )?(--[A-Za-z0-9][\w-]*)"
                        r"(?: ([A-Z][A-Z0-9_.]*(?:\.\.\.)?))?(?:\s+(.*))?$")
 DEFAULT_RE = re.compile(r"\(default:?\s+([^()]*(?:\([^()]*\)[^()]*)*)\)")
 HINT_WORDS = {"arg", "option", "one-of", "confirm", "omit", "project", "task", "hide", "order",
-              "title", "section", "choice", "nocwd"}
+              "title", "section", "choice", "nocwd", "pxproject"}
 # night: the date (YYYYMMDD) of this night's dusk: today, or before noon, yesterday; year: this year
 FILLS = {"night", "year", "default"}
 # A default from the help that is no use as a field's hint: one naming a setting, or "see below".
@@ -196,7 +201,7 @@ def parse_script(path):
     script = {"name": name, "summary": summary, "help": "\n".join(help_lines),
               "args": args, "options": options, "exit_codes": parse_exit_codes(help_lines),
               "one_of": [], "confirm": {}, "tasks": [], "project": None, "hide": False,
-              "nocwd": False, "order": 100, "title": "", "section": None}
+              "nocwd": False, "pxproject": False, "order": 100, "title": "", "section": None}
     apply_hints(script, rest)
     return script
 
@@ -217,6 +222,8 @@ def apply_hints(script, lines):
         for w in words:
             if w in ("folder", "file"):
                 target["pick"] = w
+            elif w == "view" and "long" not in target:
+                target["view"] = True
             elif w == "repeat" and "long" in target:
                 target[w] = True
             elif w == "cwd" and "long" not in target:
@@ -315,6 +322,10 @@ def apply_hints(script, lines):
             script["section"] = words[0] if words else ""
         elif kind == "hide":
             script["hide"] = True
+        elif kind == "pxproject":
+            if words:
+                raise ScriptError(f"{name}: {where}: pxproject takes nothing after it")
+            script["pxproject"] = True
         elif kind == "nocwd":
             if words:
                 raise ScriptError(f"{name}: {where}: nocwd takes nothing after it")
@@ -327,6 +338,8 @@ def apply_hints(script, lines):
             if parsed["unknown"]:
                 raise ScriptError(f"{name}: {where}: not options of the script: {' '.join(parsed['unknown'])}")
             script["tasks"].append({"name": words[0], "args": tokens})
+    if any(a.get("view") for a in script["args"]) and not script["pxproject"]:
+        raise ScriptError(f"{name}: a view argument is for a script with #gui pxproject")
     if script["nocwd"] and any(a.get("cwd") for a in script["args"]):
         raise ScriptError(f"{name}: #gui nocwd: an argument is cwd, so where it runs matters")
 

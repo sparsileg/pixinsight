@@ -68,6 +68,10 @@ STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or CACHE, "pyx.json")
 # time it starts, and a browser keeps a page's storage per port.
 PREFS = os.path.join(CONFIG, "gui-prefs.json")
 PREFS_LOCK = threading.Lock()
+# The PixInsight project chosen at the top of the page, for the scripts marked #gui pxproject:
+# its path, on one line. lib/pi-common.sh reads it too (PI_PROJECT), so a command typed in a
+# terminal works on the same project.
+PROJECT_FILE = os.path.join(CONFIG, "project")
 JOBLOGS = os.path.join(CACHE, "jobs")
 MAX_LINES = 20000
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
@@ -79,7 +83,7 @@ SESSION = re.compile(r"-sess-\d{8}$")
 
 # --- jobs -------------------------------------------------------------------------------------
 class Job:
-    def __init__(self, jid, script, argv, cwd, project):
+    def __init__(self, jid, script, argv, cwd, project, env=None):
         self.id, self.script, self.argv, self.cwd, self.project = jid, script, argv, cwd, project
         self.cmd = shlex.join([script["name"]] + argv[1:])
         self.started, self.ended = time.time(), None
@@ -94,7 +98,9 @@ class Job:
         self.log_path = os.path.join(JOBLOGS, f"{stamp}-{jid}-{script['name']}.log")
         self.log = open(self.log_path, "w", encoding="utf-8")
         self.log.write(f"$ {self.cmd}\n# in {cwd}\n")
-        env = dict(os.environ, PI_PROGRESS="lines", TERM="dumb", PYTHONUNBUFFERED="1")
+        if env and env.get("PI_PROJECT"):
+            self.log.write(f"# PixInsight project {env['PI_PROJECT']}\n")
+        env = dict(os.environ, PI_PROGRESS="lines", TERM="dumb", PYTHONUNBUFFERED="1", **(env or {}))
         self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      start_new_session=True)
@@ -259,14 +265,22 @@ class Jobs:
             raise ValueError(f"no such folder: {cwd}")
         script = by_name[name]
         argv = [os.path.join(BIN, name)] + [expand(w) for w in words[1:]]
-        project = project_of(script, argv, cwd)
+        project, env = project_of(script, argv, cwd), {}
+        if script.get("pxproject"):
+            # The project is given to the job as it is now: choosing another while it runs
+            # doesn't change it. One job at a time per PixInsight project.
+            path = read_project()
+            if not path:
+                raise ValueError("choose a PixInsight project at the top of the page first")
+            env["PI_PROJECT"] = path
+            project = "PixInsight project " + os.path.basename(path)
         with self.lock:
             if project:
                 for j in self.jobs.values():
                     if j.status == "running" and j.project == project:
                         raise BusyError(f"project {project} already has a job running: "
                                         f"#{j.id} {j.cmd}")
-            job = Job(self.next_id, script, argv, os.path.realpath(cwd), project)
+            job = Job(self.next_id, script, argv, os.path.realpath(cwd), project, env)
             self.jobs[job.id] = job
             self.next_id += 1
         return job
@@ -313,6 +327,56 @@ def set_prefs(changes):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, indent=1, sort_keys=True)
         os.replace(tmp, PREFS)
+
+
+def read_project():
+    """The chosen PixInsight project's path, or ""."""
+    try:
+        with open(PROJECT_FILE, encoding="utf-8") as f:
+            return f.readline().rstrip("\n")
+    except OSError:
+        return ""
+
+
+def project_views(path):
+    """The identifiers of the images in a PixInsight project, from its project.xosm."""
+    with open(os.path.join(path, "project.xosm"), encoding="utf-8", errors="replace") as f:
+        return re.findall(r'<MainView id="([^"]+)"', f.read())
+
+
+def project_info():
+    path = read_project()
+    info = {"path": path, "views": []}
+    if path:
+        try:
+            info["views"] = project_views(path)
+        except OSError as e:
+            info["error"] = f"can't read the project: {e.strerror or e}"
+    return info
+
+
+def set_project(path):
+    """Choose the project (a .pxiproject folder, or its project.xosm), or none ("")."""
+    path = os.path.expanduser(path.strip()).rstrip("/")
+    if path:
+        if os.path.basename(path) == "project.xosm":
+            path = os.path.dirname(path)
+        path = os.path.realpath(path)
+        if not os.path.isfile(os.path.join(path, "project.xosm")):
+            raise ValueError(f"not a PixInsight project (no project.xosm in it): {path}")
+        if "\n" in path:
+            raise ValueError("a project's path can't have a line break in it")
+    os.makedirs(CONFIG, exist_ok=True)
+    if not path:
+        try:
+            os.remove(PROJECT_FILE)
+        except FileNotFoundError:
+            pass
+        return
+    tmp = PROJECT_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(path + "\n")
+    os.replace(tmp, PROJECT_FILE)
 
 
 def browse(path, files):
@@ -435,6 +499,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, j.output(int(q.get("from", 0) or 0)))
         if url.path == "/api/prefs":
             return self.send(200, {"prefs": load_prefs()})
+        if url.path == "/api/project":
+            return self.send(200, project_info())
         if url.path == "/api/browse":
             return self.send(200, browse(q.get("path"), q.get("files") == "1"))
         return self.send(404, {"error": "not found"})
@@ -468,6 +534,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except OSError as e:
                 return self.send(500, {"error": str(e)})
             return self.send(200, {"ok": True})
+        if url.path == "/api/project":
+            try:
+                set_project(str(b.get("path") or ""))
+            except (ValueError, OSError) as e:
+                return self.send(400, {"error": str(e)})
+            return self.send(200, project_info())
         if url.path == "/api/clear":
             with jobs.lock:
                 for jid in [i for i, j in jobs.jobs.items() if j.status != "running"]:

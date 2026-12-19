@@ -48,6 +48,11 @@ PI_LIBRARY_ROOT=/path/to/AstroLibrary
 # pi-archive.sh's catalog: a copy of each archived project's manifest, PROJECT.json
 # (default: archive-catalog/ in this folder). Somewhere that is backed up is best.
 #PI_ARCHIVE_CATALOG=/path/to/archive-catalog
+# pi-correct.sh: the PixInsight project (.pxiproject folder) it works on; the command then names
+# only the image (its view identifier). Usually chosen at the top of pyx's page instead, which
+# keeps it in the file "project" in this folder and wins over this line, which is for when
+# none is chosen there. PI_PROJECT=... before a command wins over both.
+#PI_PROJECT=/path/to/target/Processing.pxiproject
 
 # pi-live-copy.sh: the ASIAIR's image share, if not the one the file manager mounted under
 # /run/user/UID/gvfs (or /mnt/asiair, or the one pi-mount-asiair.sh mounts); and the folder a
