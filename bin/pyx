@@ -2,7 +2,9 @@
 # pyx — open the scripts' page in the browser: a form for each script in bin/, built
 # from its help, and the jobs it runs, with their progress and output. It starts a small
 # server on this computer (127.0.0.1 only) that runs in the background: closing the tab
-# doesn't stop it or its jobs; running pyx again opens a new tab on it.
+# doesn't stop it or its jobs; running pyx again opens a new tab on it. If pyx's code
+# (lib/gui/) has changed since the server started, say after a git pull, running pyx
+# restarts the server first, unless jobs are running.
 #
 # Usage: pyx [options]
 #   --no-browser   print the page's address instead of opening it

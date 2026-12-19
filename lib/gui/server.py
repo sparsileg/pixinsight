@@ -4,7 +4,9 @@
   python3 -I server.py quit [--yes]
 
 start: if a server is already running, opens a tab on it; otherwise starts one in the
-background (or in the terminal, with --foreground) and opens a tab. quit: stops the server,
+background (or in the terminal, with --foreground) and opens a tab. A running server whose
+code (lib/gui/) has changed since it started is quit first and a new one started, unless jobs
+are running: then it is kept, and replaced by the next start once they've finished. quit: stops the server,
 asking first (unless --yes) if jobs are running. See docs/gui-design.md.
 
 The server listens on 127.0.0.1 only. Every request to the API must carry the key made when
@@ -552,13 +554,28 @@ def show(state, browser):
         print(f"pyx is at {url}")
 
 
+def code_stamp():
+    """The GUI's code as it is now on disk: each file in lib/gui/ and when it last changed."""
+    parts = []
+    for top, dirs, files in os.walk(HERE):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        for n in sorted(files):
+            p = os.path.join(top, n)
+            try:
+                parts.append(f"{os.path.relpath(p, HERE)}:{os.stat(p).st_mtime_ns}")
+            except OSError:
+                pass
+    return "|".join(parts)
+
+
 def serve():
     server = Server()
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     tmp = STATE + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        json.dump({"pid": os.getpid(), "port": server.server_address[1], "key": server.key}, f)
+        json.dump({"pid": os.getpid(), "port": server.server_address[1], "key": server.key,
+                   "code": code_stamp()}, f)
     os.replace(tmp, STATE)
 
     def on_signal(sig, frame):
@@ -576,6 +593,18 @@ def serve():
 
 def start(browser, foreground):
     state = read_state()
+    if alive(state) and state.get("code") != code_stamp():
+        # Started before the GUI's code last changed: replace it, so the page is the new one.
+        code, reply = call(state, "/api/quit", {"force": False})
+        if code == 200:
+            for _ in range(200):
+                if not alive(state):
+                    break
+                time.sleep(0.1)
+            print("pyx's code has changed: restarting it.")
+        else:
+            print("pyx's code has changed, but jobs are running, so this is still the old "
+                  "one; pyx run again once they've finished starts the new one.")
     if alive(state):
         print("pyx is already running.")
         show(state, browser)

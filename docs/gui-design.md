@@ -194,6 +194,9 @@ by this rule. The scripts' own locks stay as a second guard for anything run fro
 - Jobs run as ordinary child processes, each in its own process group so Stop reaches
   everything a script starts. Their output also goes to a log file under
   `~/.cache/pyx/jobs/`, so it outlasts the app.
+- Running `pyx` when the server is already running opens a new tab on it. If the GUI's code
+  (`lib/gui/`) has changed since the server started, it restarts the server first, so a
+  `git pull` needs no `pyx --quit`. While jobs are running it keeps the old server, and says so.
 - Folder pickers browse your disk through the server, since a browser page can't see full paths.
 - The form's last values, folders, the last script, the theme, font size and splitter go in
   `~/.config/pyx/gui-prefs.json`. Not in the browser's storage, which is kept per
