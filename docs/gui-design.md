@@ -10,13 +10,18 @@ could type yourself, and the command is always shown.
 
 What it gives you over a terminal:
 
-- A form for each script: a checkbox for each option, plus a text field where the option takes
-  a value. The help text sits beside the form.
+- A form for each script, picked from a dropdown grouped by stage (Capture, Calibrate and
+  stack, Finish, Tools): a Yes/No switch for each option that takes no value, buttons or a
+  dropdown for choices, and a text field for the rest, each with its description. The whole
+  help opens over the form from the **? Help** button.
+- One page that fits a portrait monitor: the form above, the jobs below, with a splitter
+  between them (side by side once the window is 1500 px or wider). Dark, light and matrix
+  themes, using Astryx's colours, and a font size from 8 to 26 px.
 - A **Task** dropdown of common uses. Choosing one fills in the form, and you then add or
   remove options.
 - A job list showing each run's status, a progress bar where the script reports progress, and
   its output, which you can scroll through without it running past you.
-- A history of recent commands, to run again.
+- **Again** on any job puts its command back in the form.
 
 What it won't do:
 
@@ -62,6 +67,8 @@ One hint per line. A few examples:
                                            # there, and FOLDER is left out of the command
 #gui option --filter choices=duo,ircut     # a dropdown instead of a text box
 #gui option --type "choices=flat:Session flats,dark:Library darks"
+#gui option --approval "choices=standard:Standard" other
+                                           # other: Custom… takes a value of one's own too
                                            # dropdown entries with names (no commas); the command gets flat, dark
 #gui option --type top required "label=Master"
                                            # label=: the field's name (else made from the flag:
@@ -72,7 +79,7 @@ One hint per line. A few examples:
 #gui option --date fill=night              # starts with this night's dusk date (fill=year: this year)
 #gui option --backup-dir fill=default      # starts filled in with its default (below), not a hint
 #gui option --no-check fresh               # starts empty every time (overrides, one-off actions)
-#gui option --no-stack invert "label=Also copy to the live stack"   # ticked by default; unticked gives --no-stack
+#gui option --no-stack invert "label=Also copy to the live stack"   # Yes by default; No gives --no-stack
 #gui option --backup-dir default=$PI_BACKUP_DIR
                                            # the default shown in the field; $PI_X: the setting's
                                            # value; "a|b": a, or b if a is empty
@@ -90,9 +97,10 @@ One hint per line. A few examples:
                                            # no run-in folder in the form; jobs run in home
 #gui title "New session"                   # its name in the page's list (1-3 words)
 #gui order 10                              # its place in the page's list (default 100)
-#gui section "Other tools"                 # a line above it in the list, and a heading
+#gui section "Tools"                       # it and the scripts after it (by order) are a group
+                                           # with this heading, in the list and the dropdown
 #gui hide                                  # not a script for the page (pyx itself)
-#gui task "Tonight: keep copying, and feed the live stack"
+#gui task "Tonight: keep copying, into lights/ and the live stack"
 #gui task "Catch up once: copy what's there now into lights/, then stop" --no-stack --once
 ```
 
@@ -100,6 +108,10 @@ One hint per line. A few examples:
   switches it names and clears the others, except a `one-of` dropdown it says nothing about,
   which keeps its choice (Live copy's ASIAIR folder). Something that varies, such as the type
   of master or where to restore from, is a dropdown field, not a task per value.
+- A script whose form would hold nothing but its tasks (no arguments, `nocwd`, every option
+  omitted) gets a big button for each task instead, which runs it at once, with no command line:
+  ASIAIR Mgmt's "Mount the ASIAIR" and "Unmount it". The text after a task name's first comma
+  is the button's subtitle.
 - Later (stage 2): `source=` will name a small shared lookup in the GUI that reads from your
   files: the filters in a session's frames, the sessions in a project, the projects in
   `PI_TARGETS_DIR`, the projects in the archive catalog, the items in a project's
@@ -183,8 +195,7 @@ by this rule. The scripts' own locks stay as a second guard for anything run fro
   everything a script starts. Their output also goes to a log file under
   `~/.cache/pyx/jobs/`, so it outlasts the app.
 - Folder pickers browse your disk through the server, since a browser page can't see full paths.
-- History goes in `~/.config/pyx/gui-history.json`.
-- The form's last values, folders and the last script go in
+- The form's last values, folders, the last script, the theme, font size and splitter go in
   `~/.config/pyx/gui-prefs.json`. Not in the browser's storage, which is kept per
   port, and the server takes a new port each time it starts.
 
@@ -222,7 +233,8 @@ terminal gets none of these lines; the scripts print their outcome as before.
 1. **First version** (built).
    - Discovery and help parsing, and the forms with Task dropdowns.
    - Folder pickers, the editable command line, and Run, Dry run and Stop.
-   - The job list with output and history.
+   - The job list with output.
+   - The redesign: one script dropdown, a stacked layout, themes and font size.
    - The `PI_PROGRESS=lines` setting.
    - Hint lines for every current script, and the suite test.
 2. **Lookups.** FITS filters, sessions, targets, catalog projects and archive items, so most

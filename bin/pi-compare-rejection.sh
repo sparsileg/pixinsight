@@ -18,7 +18,7 @@
 
 #gui title "Compare rejection"
 #gui order 80
-#gui section "Other tools"
+#gui section "Tools"
 #gui arg SUBS_DIR folder "label=Subs folder" cwd
 #gui option --outdir folder "label=Output folder"
 #gui one-of --live --headless label=PixInsight "neither=auto: the open PixInsight if there is one, otherwise a new hidden one"

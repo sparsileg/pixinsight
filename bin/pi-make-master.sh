@@ -57,6 +57,7 @@
 
 #gui title "Make master"
 #gui order 30
+#gui section "Calibrate and stack"
 #gui option --type top required "label=Master" "choices=flat:Session flats,dark:Library darks,darkflat:Library dark flats,bias:Library bias"
 #gui option --year fill=year
 #gui option --no-check fresh invert "label=Check the finished master"

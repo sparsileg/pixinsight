@@ -60,11 +60,13 @@ done
 if $unmount; then
   if [[ -n $link && -L $link ]]; then rm -f -- "$link" && echo "removed: $link"; fi
   mapfile -t mounts < <(findmnt -rn -t fuse.kio-fuse -o TARGET | grep "^/run/user/$(id -u)/" || true)
-  ((${#mounts[@]})) || { echo "nothing to unmount: kio-fuse has nothing mounted"; exit 0; }
+  ((${#mounts[@]})) || { echo "nothing to unmount: kio-fuse has nothing mounted"
+                         pis_result ok "Nothing was mounted: you can switch the ASIAIR off"; exit 0; }
   for m in "${mounts[@]}"; do
     fusermount -u -- "$m" || pis_die "couldn't unmount $m: close any program, terminal or Dolphin tab still in it, and try again"
     echo "unmounted: $m"
   done
+  pis_result ok "Unmounted: you can switch the ASIAIR off"
   exit 0
 fi
 
@@ -101,5 +103,7 @@ else
   echo "folder:  $dir"
   [[ -z $link ]] || echo "link:    $link"
 fi
+pis_result ok "Mounted: $dir"
+[[ -z $link ]] || pis_result ok "Link: $link"
 exit 0
 }

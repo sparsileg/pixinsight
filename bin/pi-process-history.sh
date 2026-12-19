@@ -25,6 +25,7 @@
 
 #gui title "Process history"
 #gui order 55
+#gui section "Finish"
 #gui arg PROJECT folder
 #gui project PROJECT
 #gui nocwd

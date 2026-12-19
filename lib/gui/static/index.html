@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="{{THEME}}" style="font-size: {{FONT}}px">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,63 +9,71 @@
 <script src="/static/app.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>Pyx</h1>
-  <span id="banner" class="banner" hidden></span>
-  <button id="quit" class="quiet" title="Stop pyx (asks first if jobs are running)">Quit</button>
+<header class="appbar">
+  <div class="brand" title="Pyx">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.5l2.1 7.4L21.5 12l-7.4 2.1L12 22.5l-2.1-8.4L2.5 12l7.4-3.1z"/><circle cx="12" cy="12" r="1.6" fill="var(--sidebar-bg)"/></svg>
+    Pyx
+  </div>
+  <span class="divider"></span>
+  <select id="script" aria-label="Script"></select>
+  <button id="script-errors" class="btn small warn" hidden></button>
+  <span class="spacer"></span>
+  <button id="running" class="running" title="Show a running job"></button>
+  <div class="appearance">
+    <select id="theme" aria-label="Theme" title="Theme">
+      <option value="dark">Dark</option><option value="light">Light</option><option value="matrix">Matrix</option>
+    </select>
+    <select id="fontsize" aria-label="Font size" title="Font size"></select>
+  </div>
+  <button id="quit" class="btn ghost small" title="Stop pyx (asks first if jobs are running)">Quit</button>
 </header>
-<main>
-  <nav>
-    <h2>Scripts</h2>
-    <ul id="scripts"></ul>
-    <div id="script-errors"></div>
-    <h2>Recent</h2>
-    <ul id="history"></ul>
-  </nav>
-  <section id="form-pane">
-    <p class="empty">Choose a script on the left.</p>
-  </section>
-  <section id="jobs-pane">
-    <div class="pane-head">
-      <h2>Jobs</h2>
-      <button id="clear" class="quiet" title="Remove the finished jobs from this list (their logs are kept)">Clear finished</button>
+<div id="banner" class="banner" hidden></div>
+
+<main id="main">
+  <article class="panel" id="card"><p class="empty">Choose a script above.</p></article>
+  <div class="splitter" id="splitter" role="separator" aria-label="Drag to resize" title="Drag to resize"></div>
+  <section class="panel" id="jobs-panel">
+    <div class="jobs-head">
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="side"><button id="clear" class="btn ghost small" title="Remove the finished jobs from the list (their logs are kept)">Clear finished</button></div>
     </div>
-    <div id="jobs"><p class="empty">No jobs yet.</p></div>
+    <div class="job" id="job"><p class="empty">No jobs yet. Fill in the form and press Run.</p></div>
   </section>
 </main>
 
 <dialog id="browser">
-  <form method="dialog">
-    <h2 id="browser-title">Choose a folder</h2>
-    <div class="browser-path">
-      <button type="button" id="browser-up" title="Up one folder">↑</button>
-      <input id="browser-path" spellcheck="false">
-    </div>
+  <div class="dlg-head"><h2 id="browser-title">Choose a folder</h2><div class="crumbs" id="crumbs"></div></div>
+  <div class="dlg-body">
+    <aside><h4>Recent</h4><div id="recent"></div><h4>Places</h4><div id="places"></div></aside>
     <ul id="browser-list"></ul>
-    <div class="buttons">
-      <button value="cancel" class="quiet">Cancel</button>
-      <button id="browser-choose" value="choose">Choose this folder</button>
-    </div>
-  </form>
+  </div>
+  <div class="dlg-foot">
+    <button type="button" id="browser-up" class="btn" title="Up one folder">↑</button>
+    <input type="text" id="browser-path" spellcheck="false" aria-label="Path">
+    <button type="button" id="browser-cancel" class="btn ghost">Cancel</button>
+    <button type="button" id="browser-choose" class="btn primary">Choose</button>
+  </div>
 </dialog>
 
 <dialog id="log">
-  <div class="log-head">
+  <div class="dlg-head log-head">
     <h2 id="log-title"></h2>
     <span id="log-state" class="pill"></span>
-    <code id="log-cmd"></code>
+    <button type="button" id="log-close" class="btn ghost small">Close</button>
   </div>
-  <div id="log-box" class="out"><pre id="log-out"></pre><span id="log-partial" class="partial"></span></div>
-  <div class="log-foot">
-    <span class="log-file" title="Everything the job wrote is also kept in this file">Log file: <code id="log-file"></code></span>
-    <label><input type="checkbox" id="log-wrap"> Wrap long lines</label>
-    <button type="button" id="log-copy" class="quiet">Copy</button>
-    <form method="dialog"><button>Close</button></form>
+  <div class="log-dlg-body">
+    <div class="job-cmd" id="log-cmd"></div>
+    <div class="log" id="log-box"><pre id="log-out"></pre><span id="log-partial" class="partial"></span></div>
+  </div>
+  <div class="dlg-foot">
+    <span class="file" title="Everything the job wrote is also kept in this file" id="log-file"></span>
+    <label class="check"><input type="checkbox" id="log-wrap"> Wrap</label>
+    <button type="button" id="log-copy" class="btn small">Copy</button>
   </div>
 </dialog>
 
 <div id="stopped" hidden>
-  <div><h2>pyx has stopped.</h2><p>You can close this tab. Run <code>pyx</code> to start it again.</p></div>
+  <div><h2>Pyx has stopped.</h2><p>You can close this tab. Run <code>pyx</code> to start it again.</p></div>
 </div>
 </body>
 </html>

@@ -12,8 +12,8 @@
 #   -h, --help
 #
 # The server's log is ~/.cache/pyx/gui.log, each job's output is kept in
-# ~/.cache/pyx/jobs/, and the recent commands in
-# ~/.config/pyx/gui-history.json. See docs/gui-design.md.
+# ~/.cache/pyx/jobs/, and the form's last values in ~/.config/pyx/gui-prefs.json.
+# See docs/gui-design.md.
 # Exit codes: 0 ok, 1 usage error or the server did not start.
 
 #gui hide

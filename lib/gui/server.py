@@ -62,7 +62,6 @@ CACHE = app_dir(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache
 CONFIG = os.path.dirname(os.environ.get("PIS_CONFIG") or os.path.join(
     app_dir(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")), "config"))
 STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or CACHE, "pyx.json")
-HISTORY = os.path.join(CONFIG, "gui-history.json")
 # The form's remembered values. Kept here, not in the browser: the server takes a new port each
 # time it starts, and a browser keeps a page's storage per port.
 PREFS = os.path.join(CONFIG, "gui-prefs.json")
@@ -268,7 +267,6 @@ class Jobs:
             job = Job(self.next_id, script, argv, os.path.realpath(cwd), project)
             self.jobs[job.id] = job
             self.next_id += 1
-        add_history(job.cmd, job.cwd)
         return job
 
     def running(self):
@@ -288,24 +286,6 @@ class Jobs:
 
 class BusyError(Exception):
     pass
-
-
-def load_history():
-    try:
-        with open(HISTORY, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return []
-
-
-def add_history(cmd, cwd):
-    h = [e for e in load_history() if not (e.get("cmd") == cmd and e.get("cwd") == cwd)]
-    h.insert(0, {"cmd": cmd, "cwd": cwd, "when": time.time()})
-    os.makedirs(CONFIG, exist_ok=True)
-    tmp = HISTORY + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(h[:50], f, indent=1)
-    os.replace(tmp, HISTORY)
 
 
 def load_prefs():
@@ -410,7 +390,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not self.cookie_ok():
                 return self.send(403, "Open this page with pyx.", "text/plain")
             with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as f:
-                page = f.read().replace("{{KEY}}", self.server.key)
+                page = f.read()
+            # The look, set before the page's first paint (the browser's own storage is per
+            # port, and the port changes each time pyx starts).
+            prefs = load_prefs()
+            theme = prefs.get("pi-gui.theme")
+            font = prefs.get("pi-gui.font", "")
+            page = (page.replace("{{KEY}}", self.server.key)
+                    .replace("{{THEME}}", theme if theme in ("dark", "light", "matrix") else "dark")
+                    .replace("{{FONT}}", font if font.isdigit() and 8 <= int(font) <= 26 else "14"))
             return self.send(200, page, "text/html")
         if url.path.startswith("/static/"):
             name = url.path[len("/static/"):]
@@ -443,8 +431,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not j:
                 return self.send(404, {"error": "no such job"})
             return self.send(200, j.output(int(q.get("from", 0) or 0)))
-        if url.path == "/api/history":
-            return self.send(200, {"history": load_history()})
         if url.path == "/api/prefs":
             return self.send(200, {"prefs": load_prefs()})
         if url.path == "/api/browse":

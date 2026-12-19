@@ -43,7 +43,6 @@
 
 #gui title "Restore archive"
 #gui order 70
-#gui section
 #gui arg DEST folder "label=Restore to"
 #gui project PROJECT
 #gui nocwd

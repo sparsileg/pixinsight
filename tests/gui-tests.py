@@ -42,8 +42,8 @@ def parsing(work):
     ns = {o["long"]: o for o in by["pi-new-session.sh"]["options"]}
     check("fill hint", ns["--date"].get("fill") == "night")
     check("title and section hints", by["pi-new-session.sh"]["title"] == "New session"
-          and by["pi-compare-rejection.sh"]["section"] == "Other tools"
-          and by["pi-restore-archive.sh"]["section"] == "" and by["pi-wbpp.sh"]["section"] is None)
+          and by["pi-new-session.sh"]["section"] == "Capture"
+          and by["pi-compare-rejection.sh"]["section"] == "Tools" and by["pi-wbpp.sh"]["section"] is None)
     ar = by["pi-archive.sh"]
     ao = {o["long"]: o for o in ar["options"]}
     check("fresh hint", ao["--allow-incomplete"].get("fresh") and not ao["--verify"].get("fresh"))
@@ -217,8 +217,7 @@ def server(work):
         res = jobs[-1]["results"]
         check("a failed job shows its error", jobs[-1]["status"] == "failed" and len(res) == 1
               and res[0]["level"] == "bad" and "--nope" in res[0]["text"], jobs[-1])
-        hist = os.path.join(env["XDG_CONFIG_HOME"], "pyx", "gui-history.json")
-        check("history kept", os.path.exists(hist) and cmd in open(hist).read())
+        check("no history", call("/api/history")[0] == 404)
         code, d = call("/api/browse?path=" + work)
         check("browse", code == 200 and "P1" in d["dirs"])
     finally:

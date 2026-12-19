@@ -65,7 +65,7 @@
 #gui choice --filter auto "each session's filter: the one in the session's name (OBJECT-FILTER-sess-DATE), else the FILTER of its first light frame. A project's sessions are each done with their own filter."
 #gui option --ext choices=fit,xisf "label=File type"
 #gui option --icons file default=$PI_WBPP_ICONS "label=Icon file"
-#gui option --approval "choices=standard:Standard" default=standard "label=Approval"
+#gui option --approval "choices=standard:Standard" other default=standard "label=Approval"
 #gui choice --approval standard "keeps a frame whose stars are round (Eccentricity < 0.9) and number at least half the session's typical frame's (Stars > 0.5*StarsMedian); for ircut and other broadband filters, its sky background must also be under 1.5 times the typical frame's (Median < 1.5*MedianMedian). Typical: the median over the session's frames."
 #gui option --template "label=Icon name"
 #gui option --scale "label=Scale (″/px)"

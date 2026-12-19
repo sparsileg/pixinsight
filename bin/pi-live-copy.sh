@@ -46,7 +46,7 @@
 #gui omit --finish
 #gui option --source folder "default=$PI_ASIAIR_DIR|mounted automatically (pi-mount-asiair.sh)" "label=ASIAIR share"
 #gui option --stack folder "default=$PI_LIVE_STACK_DIR|none" "label=Live stack folder"
-#gui task "Tonight: keep copying, and feed the live stack"
+#gui task "Tonight: keep copying, into lights/ and the live stack"
 #gui task "Catch up once: copy what's there now into lights/, then stop" --no-stack --once
 #gui option --no-stack invert "label=Also copy to the live stack"
 #gui option --interval "label=Check every (s)"

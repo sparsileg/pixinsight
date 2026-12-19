@@ -29,6 +29,7 @@
 
 #gui title "New session"
 #gui order 10
+#gui section "Capture"
 #gui arg PROJECT folder
 #gui project PROJECT
 #gui nocwd
