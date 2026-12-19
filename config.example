@@ -1,4 +1,4 @@
-# Pixinsight Scripts configuration. Copy to ~/.config/pixinsight-scripts/config and edit.
+# Pyx configuration. Copy to ~/.config/pyx/config and edit.
 # Plain bash VAR=value lines; environment variables of the same name take precedence.
 
 # PixInsight launcher script (Linux default shown).
@@ -41,7 +41,7 @@ PI_LIBRARY_ROOT=/path/to/AstroLibrary
 #PI_ARCHIVE_DIR=/path/to/archive
 # pi-archive.sh --bu: the backup drive's archive folder; --b2: the rclone remote and bucket
 # (and folder, if any) to upload to. Each project goes to <that>/<project>. --backup-dir
-# overrides PI_BACKUP_DIR for one run (pi-gui.sh's form starts with this one).
+# overrides PI_BACKUP_DIR for one run (pyx's form starts with this one).
 #PI_BACKUP_DIR=/media/you/Backup/Astro-Archive
 #PI_B2_REMOTE=b2:my-astro-bucket
 # pi-restore-archive.sh restores from these three (--from backup, the default, b2 or archive).

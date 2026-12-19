@@ -2,7 +2,7 @@
 # run-tests.sh — end-to-end tests for bin/pi-make-master.sh (on synthetic subs), pi-run.sh,
 # pi-reject-subframes.sh and pi-wbpp.sh (on synthetic sessions), pi-archive.sh and
 # pi-restore-archive.sh (on a synthetic project), pi-new-session.sh and pi-live-copy.sh (on a
-# fake dark library and ASIAIR share), and pi-gui.sh's parts that need no browser
+# fake dark library and ASIAIR share), and pyx's parts that need no browser
 # (tests/gui-tests.py).
 # Needs PixInsight (runs it headless) and python3. Takes a couple of minutes.
 # Usage: tests/run-tests.sh
@@ -43,7 +43,7 @@ gen() { python3 -I "$here/make-synthetic-subs.py" "$@"; }
 # Every script is one { ... } block that ends in exit, so bash reads it all before running any
 # of it: a script edited while it runs (a long WBPP run, a night of live copying) can't then
 # run a mangled line.
-for f in "$here"/../bin/*.sh; do
+for f in "$here"/../bin/*.sh "$here"/../bin/pyx; do
   n=${f##*/}
   if awk 'NR == 1 { next } /^\{( |$)/ { found = 1; exit } /^[^#]/ { exit } END { exit !found }' "$f" \
      && [[ $(tail -n 2 "$f") =~ ^(exit|exec)[^$'\n']*$'\n'\}$ ]]; then
@@ -722,7 +722,7 @@ check "live: not a session"              1 "not in a session folder" -- lce --au
 check "live: not an ASIAIR share"        1 "not an ASIAIR image share" -- lce --autorun --once -s "$work" "$s1"
 check "live: --finish not yet"           1 "not implemented yet" -- "$lc" --finish
 
-# --- pi-gui.sh (no PixInsight or browser needed) ----------------------------------------
+# --- pyx (no PixInsight or browser needed) ----------------------------------------
 while IFS= read -r line; do
   case $line in
     PASS\ *) ok "${line#PASS  }" ;;

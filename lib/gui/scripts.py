@@ -1,4 +1,4 @@
-"""scripts.py — what pi-gui.sh knows about the scripts in bin/, read from the scripts themselves.
+"""scripts.py — what pyx knows about the scripts in bin/, read from the scripts themselves.
 
 Each bin/pi-*.sh describes itself in its help block (line 2 to the first blank line):
   - the first paragraph: "pi-x.sh — what it does"
@@ -35,7 +35,7 @@ and, optionally, in "#gui" hint lines after the help block (see docs/gui-design.
   #gui title "Words"                            its name in the page's list (1-3 words)
   #gui order N                                  its place in the page's list (default 100)
   #gui section ["Name"]                         a line above it in the list (and a heading)
-  #gui hide                                     not a script for the page (pi-gui.sh itself)
+  #gui hide                                     not a script for the page (pyx itself)
 
 Run as a program, it checks every script and prints what it read:
   python3 scripts.py [--json] BIN_DIR

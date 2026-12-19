@@ -16,7 +16,7 @@ dest=${1:-$HOME/.local/bin}
 mkdir -p "$dest"
 
 status=0
-for script in "$root"/bin/*.sh; do
+for script in "$root"/bin/*.sh "$root"/bin/pyx; do
   link=$dest/${script##*/}
   if [[ -e $link || -L $link ]] && [[ $(realpath -m "$link") != "$script" ]]; then
     echo "skipped: $link already exists and isn't a link to this clone" >&2

@@ -1,4 +1,4 @@
-# Pixinsight Scripts
+# Pyx
 
 Scripts and external tools to use [PixInsight](https://pixinsight.com/) more effectively.
 
@@ -22,13 +22,13 @@ if not.
 | [`bin/pi-archive.sh`](bin/pi-archive.sh) | Checks that a finished project is ready to archive (results folders looked through, final images and processing history saved), then compresses it (each session folder and `.xisf` file in its own tested 7z, the rest as it is), copies it to the backup drive and/or uploads it to B2, and deletes its work copy. |
 | [`bin/pi-restore-archive.sh`](bin/pi-restore-archive.sh) | Restores a project, or some of its sessions and files, from the backup drive, B2 or a work copy, checking every file against the manifest before and after. |
 | [`bin/pi-run.sh`](bin/pi-run.sh) | Runs any PJSR script in the open or a headless PixInsight, optionally waiting for a result file. |
-| [`bin/pi-gui.sh`](bin/pi-gui.sh) | Opens a page in the browser with a form for each script, built from its help, and runs them as jobs in the background, with their progress and output. |
+| [`bin/pyx`](bin/pyx) | Opens a page in the browser with a form for each script, built from its help, and runs them as jobs in the background, with their progress and output. |
 
-### pi-gui.sh
+### pyx
 
 ```
-pi-gui.sh            # start the server in the background (if it isn't running) and open a tab
-pi-gui.sh --quit     # stop it; asks first if jobs are running
+pyx            # start the server in the background (if it isn't running) and open a tab
+pyx --quit     # stop it; asks first if jobs are running
 ```
 
 The page lists the scripts in `bin/`. Each script's form (its arguments, options, defaults and
@@ -39,9 +39,9 @@ needed, and questions to ask before running (see [docs/gui-design.md](docs/gui-d
 The command line under the form is what runs; you can edit it and the form follows.
 
 The server listens on 127.0.0.1 only and runs the scripts in `bin/`, nothing else, without a
-shell. Closing the tab doesn't stop it or its jobs: run `pi-gui.sh` again to get a tab back. Only
+shell. Closing the tab doesn't stop it or its jobs: run `pyx` again to get a tab back. Only
 one job at a time runs on a project. Each job's output is kept in
-`~/.cache/pixinsight-scripts/jobs/`.
+`~/.cache/pyx/jobs/`.
 
 ### pi-new-session.sh and pi-live-copy.sh
 
@@ -102,7 +102,7 @@ without asking PixInsight.
 When a project is finished, `pi-archive.sh` checks it, compresses it into a work copy in
 `PI_ARCHIVE_DIR`, and with `--bu` copies that to the backup drive (`PI_BACKUP_DIR`, or
 `--backup-dir DIR` for one run) and/or with `--b2` uploads it to Backblaze B2 (`PI_B2_REMOTE`, an
-rclone remote and bucket); set them in the config file. In pi-gui.sh the form's *Backup folder*
+rclone remote and bucket); set them in the config file. In pyx the form's *Backup folder*
 starts as `PI_BACKUP_DIR`; the work folder is only in the config file.
 
 ```
@@ -140,7 +140,7 @@ its size and SHA-256, every file in each 7z with its size and CRC32, a fingerpri
 source files (names, sizes and times), the *archive digest* (one SHA-256 for the whole copy, the
 same as `ls -A | grep -vx archive.json | LC_ALL=C sort | xargs -d '\n' sha256sum | sha256sum`
 in it), each verification, and each copy to the backup drive or B2. A copy of it goes to the
-catalog, `PI_ARCHIVE_CATALOG/PROJECT.json` (default `~/.config/pixinsight-scripts/archive-catalog`),
+catalog, `PI_ARCHIVE_CATALOG/PROJECT.json` (default `~/.config/pyx/archive-catalog`),
 so you can search all your archived projects with `jq` without the backup drive.
 
 From the fingerprints a later run knows what is already done: a project compressed and
@@ -259,7 +259,7 @@ Run `pi-make-master.sh --help` for all options.
 
 1. Clone the repository and run `./install.sh`, which links the scripts into `~/.local/bin` (or the
    folder you give it) so they run from anywhere.
-2. Copy [`config.example`](config.example) to `~/.config/pixinsight-scripts/config` and set
+2. Copy [`config.example`](config.example) to `~/.config/pyx/config` and set
    `PI_LIBRARY_ROOT` to the folder holding your master libraries. By default masters go to its
    `BiasLibrary/`, `DarkLibrary/` and `DarkFlatsLibrary/` subfolders, under a folder per year.
    Every setting can also be given as an environment variable.
@@ -274,7 +274,7 @@ Set `PI_WBPP_ICONS` only to use your own icon file.
 `pi-wbpp.sh` estimates each run from a timing model: seconds per frame for each WBPP step,
 scaled by the frames' pixel count, plus a time per master and per run. It starts from the values
 in [`timings.example.json`](timings.example.json) and keeps what it learns in `PI_TIMINGS`
-(default `~/.config/pixinsight-scripts/timings.json`). After each headless run that succeeds it
+(default `~/.config/pyx/timings.json`). After each headless run that succeeds it
 reads WBPP's log and blends the step times in (a moving average, so recent runs count most).
 It skips steps WBPP took from its execution cache and runs far off the estimate, and learns
 faster after a PixInsight or WBPP update. To teach it from logs of earlier runs:
@@ -295,7 +295,7 @@ clouds, one has trailed stars and one has a bright sky, and the tests check that
 for the right reason and left out of WBPP. `pi-archive.sh` and `pi-restore-archive.sh` are
 tested on a small synthetic project, with a local folder standing in for B2. `pi-new-session.sh`
 and `pi-live-copy.sh` are tested on a fake dark library and ASIAIR share. `tests/gui-tests.py`
-checks that every script's help and `#gui` lines can be read, and runs `pi-gui.sh`'s server in a
+checks that every script's help and `#gui` lines can be read, and runs `pyx`'s server in a
 scratch folder. The timing model is tested on `tests/wbpp-sample.log`, a trimmed log of a real
 WBPP run.
 

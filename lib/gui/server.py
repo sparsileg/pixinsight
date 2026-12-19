@@ -1,4 +1,4 @@
-"""server.py — the pi-gui.sh server: a local web page that runs the scripts in bin/.
+"""server.py — the pyx server: a local web page that runs the scripts in bin/.
 
   python3 -I server.py start [--no-browser] [--foreground]
   python3 -I server.py quit [--yes]
@@ -8,7 +8,7 @@ background (or in the terminal, with --foreground) and opens a tab. quit: stops 
 asking first (unless --yes) if jobs are running. See docs/gui-design.md.
 
 The server listens on 127.0.0.1 only. Every request to the API must carry the key made when
-it started (the page gets it from a cookie set by the address pi-gui.sh opens), and the Host
+it started (the page gets it from a cookie set by the address pyx opens), and the Host
 header must be 127.0.0.1 or localhost; so other web pages can't start jobs. Jobs are only the
 scripts in bin/, run without a shell.
 """
@@ -52,12 +52,16 @@ def discover():
 ROOT = os.path.dirname(os.path.dirname(HERE))
 BIN = os.path.join(ROOT, "bin")
 STATIC = os.path.join(HERE, "static")
-CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
-                     "pixinsight-scripts")
+def app_dir(base):
+    """base/pyx, or base/pixinsight-scripts (the folder's old name) while there's no pyx."""
+    new, old = os.path.join(base, "pyx"), os.path.join(base, "pixinsight-scripts")
+    return old if not os.path.isdir(new) and os.path.isdir(old) else new
+
+
+CACHE = app_dir(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"))
 CONFIG = os.path.dirname(os.environ.get("PIS_CONFIG") or os.path.join(
-    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
-    "pixinsight-scripts", "config"))
-STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or CACHE, "pi-gui.json")
+    app_dir(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")), "config"))
+STATE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or CACHE, "pyx.json")
 HISTORY = os.path.join(CONFIG, "gui-history.json")
 # The form's remembered values. Kept here, not in the browser: the server takes a new port each
 # time it starts, and a browser keeps a page's storage per port.
@@ -353,7 +357,7 @@ def browse(path, files):
 
 # --- HTTP -------------------------------------------------------------------------------------
 class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = "pi-gui"
+    server_version = "pyx"
 
     def log_message(self, fmt, *args):
         pass
@@ -399,12 +403,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path == "/":
             if "k" in q:
                 if not secrets.compare_digest(q["k"], self.server.key):
-                    return self.send(403, "Wrong key: open the page with pi-gui.sh.", "text/plain")
+                    return self.send(403, "Wrong key: open the page with pyx.", "text/plain")
                 return self.send(303, b"", "text/plain", [
                     ("Set-Cookie", f"pi_gui={self.server.key}; Path=/; HttpOnly; SameSite=Strict"),
                     ("Location", "/")])
             if not self.cookie_ok():
-                return self.send(403, "Open this page with pi-gui.sh.", "text/plain")
+                return self.send(403, "Open this page with pyx.", "text/plain")
             with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as f:
                 page = f.read().replace("{{KEY}}", self.server.key)
             return self.send(200, page, "text/html")
@@ -557,9 +561,9 @@ def url_of(state):
 def show(state, browser):
     url = url_of(state)
     if browser and webbrowser.open(url):
-        print("Opened pi-gui in your browser.")
+        print("Opened pyx in your browser.")
     else:
-        print(f"pi-gui is at {url}")
+        print(f"pyx is at {url}")
 
 
 def serve():
@@ -575,19 +579,19 @@ def serve():
         threading.Thread(target=server.stop, daemon=True).start()
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
-    print(f"{time.strftime('%F %T')} pi-gui serving on 127.0.0.1:{server.server_address[1]} "
+    print(f"{time.strftime('%F %T')} pyx serving on 127.0.0.1:{server.server_address[1]} "
           f"(pid {os.getpid()})", flush=True)
     try:
         server.serve_forever()
     finally:
         remove_state()
-        print(f"{time.strftime('%F %T')} pi-gui stopped", flush=True)
+        print(f"{time.strftime('%F %T')} pyx stopped", flush=True)
 
 
 def start(browser, foreground):
     state = read_state()
     if alive(state):
-        print("pi-gui is already running.")
+        print("pyx is already running.")
         show(state, browser)
         return 0
     if foreground:
@@ -609,14 +613,14 @@ def start(browser, foreground):
             return 0
         if proc.poll() is not None:
             break
-    print(f"error: pi-gui did not start; see {os.path.join(CACHE, 'gui.log')}", file=sys.stderr)
+    print(f"error: pyx did not start; see {os.path.join(CACHE, 'gui.log')}", file=sys.stderr)
     return 1
 
 
 def quit_(yes):
     state = read_state()
     if not alive(state):
-        print("pi-gui is not running.")
+        print("pyx is not running.")
         return 0
     code, reply = call(state, "/api/quit", {"force": yes})
     if code == 409:
@@ -630,13 +634,13 @@ def quit_(yes):
             return 1
         code, reply = call(state, "/api/quit", {"force": True})
     if code != 200:
-        print(f"error: pi-gui did not quit: {reply.get('error', code)}", file=sys.stderr)
+        print(f"error: pyx did not quit: {reply.get('error', code)}", file=sys.stderr)
         return 1
     for _ in range(200):
         if not alive(state):
             break
         time.sleep(0.1)
-    print("pi-gui stopped.")
+    print("pyx stopped.")
     return 0
 
 

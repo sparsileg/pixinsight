@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# pi-common.sh — shared helpers for the Pixinsight Scripts bash tools. Source it; don't run it.
+# pi-common.sh — shared helpers for the Pyx bash tools. Source it; don't run it.
 #
 # Settings, each from the environment, else from the config file, else the default:
 #   PI_EXE               PixInsight launcher      (default /opt/PixInsight/bin/PixInsight.sh)
@@ -30,12 +30,17 @@
 #   PI_ASIAIR_LINK       pi-mount-asiair.sh: a link it points at the mounted share (default
 #                        ~/cloud/asiair; empty: no link)
 #   PI_LIVE_STACK_DIR    pi-live-copy.sh: the folder a live stack watches (no default)
-# Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pixinsight-scripts/config,
-# a bash file of VAR=value lines (see config.example).
+# Config file: $PIS_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/pyx/config (or the folder's
+# old name, pixinsight-scripts, while there's no pyx folder), a bash file of VAR=value lines
+# (see config.example).
 
 # shellcheck disable=SC2034  # used by the scripts that source this file
 PIS_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-PIS_CONFIG=${PIS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pixinsight-scripts/config}
+if [[ -z ${PIS_CONFIG:-} ]]; then
+  PIS_CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/pyx
+  [[ ! -d $PIS_CONFIG && -d ${PIS_CONFIG%/pyx}/pixinsight-scripts ]] && PIS_CONFIG=${PIS_CONFIG%/pyx}/pixinsight-scripts
+  PIS_CONFIG+=/config
+fi
 
 pis_load_config() {
   local v vars=(PI_EXE PI_LIBRARY_ROOT PI_BIAS_LIBRARY PI_DARK_LIBRARY PI_DARKFLAT_LIBRARY
@@ -129,13 +134,13 @@ pis_archive_lock() {
 }
 
 # Progress: a bar on a terminal; PI_PROGRESS=0 turns it off. PI_PROGRESS=lines (set by
-# pi-gui.sh) writes "@progress PERCENT LABEL" lines to stderr instead, one per change.
+# pyx) writes "@progress PERCENT LABEL" lines to stderr instead, one per change.
 pis_progress_lines() { [[ ${PI_PROGRESS:-} == lines ]]; }
 pis_want_progress() {
   pis_progress_lines || [[ -t 2 && ${TERM:-dumb} != dumb && ${PI_PROGRESS:-1} != 0 ]]
 }
 # pis_result ok|warn|bad TEXT — the run's outcome in one line, for the GUI's job card. Only
-# with PI_PROGRESS=lines (pi-gui.sh), as "@result LEVEL TEXT" on stderr; a terminal gets
+# with PI_PROGRESS=lines (pyx), as "@result LEVEL TEXT" on stderr; a terminal gets
 # nothing, so print the outcome normally as well. Python parts write the same line.
 pis_result() { pis_progress_lines && printf '@result %s %s\n' "$1" "$2" >&2; return 0; }
 # The progress meters of 7z, rsync and rclone: on a terminal only.

@@ -1,4 +1,4 @@
-# pi-gui: design
+# pyx: design
 
 Status: draft for review, December 2026. Nothing here is built yet.
 
@@ -90,7 +90,7 @@ One hint per line. A few examples:
 #gui title "New session"                   # its name in the page's list (1-3 words)
 #gui order 10                              # its place in the page's list (default 100)
 #gui section "Other tools"                 # a line above it in the list, and a heading
-#gui hide                                  # not a script for the page (pi-gui.sh itself)
+#gui hide                                  # not a script for the page (pyx itself)
 #gui task "Tonight: keep copying, and feed the live stack"
 #gui task "Catch up once: copy what's there now into lights/, then stop" --no-stack --once
 ```
@@ -136,11 +136,11 @@ and errors highlighted. It keeps up while the job runs, names the job's log file
 code is shown with the meaning the help gives it, for example "2: some frames could not be
 copied".
 
-It runs only when you start it, and then in the background: `pi-gui.sh` starts the server
-detached from the terminal, opens the tab and gives you your prompt back. Running `pi-gui.sh`
+It runs only when you start it, and then in the background: `pyx` starts the server
+detached from the terminal, opens the tab and gives you your prompt back. Running `pyx`
 again while it's running opens another tab on the same server; it never starts a second one.
-`pi-gui.sh --quit` or the page's **Quit** button stops it. Its own messages go to
-`~/.cache/pixinsight-scripts/gui.log`.
+`pyx --quit` or the page's **Quit** button stops it. Its own messages go to
+`~/.cache/pyx/gui.log`.
 
 The jobs belong to the server, not the tab. Closing the tab doesn't stop them: open a new one
 and they're still listed, with their output so far. Quit asks first if jobs are running, then
@@ -165,9 +165,9 @@ by this rule. The scripts' own locks stay as a second guard for anything run fro
 
 ## How it's built
 
-- `bin/pi-gui.sh` starts it: it picks a free port, starts the server in the background and
+- `bin/pyx` starts it: it picks a free port, starts the server in the background and
   opens the browser. The server's address and key are kept in a file only you can read
-  (`$XDG_RUNTIME_DIR/pi-gui.json`), which is how a second `pi-gui.sh` finds it, and how
+  (`$XDG_RUNTIME_DIR/pyx.json`), which is how a second `pyx` finds it, and how
   `--quit` stops it. `--no-browser` prints the address instead of opening it; `--foreground`
   keeps the server in the terminal (for debugging).
 - `lib/gui/`:
@@ -180,11 +180,11 @@ by this rule. The scripts' own locks stay as a second guard for anything run fro
   start jobs.
 - Jobs run as ordinary child processes, each in its own process group so Stop reaches
   everything a script starts. Their output also goes to a log file under
-  `~/.cache/pixinsight-scripts/jobs/`, so it outlasts the app.
+  `~/.cache/pyx/jobs/`, so it outlasts the app.
 - Folder pickers browse your disk through the server, since a browser page can't see full paths.
-- History goes in `~/.config/pixinsight-scripts/gui-history.json`.
+- History goes in `~/.config/pyx/gui-history.json`.
 - The form's last values, folders and the last script go in
-  `~/.config/pixinsight-scripts/gui-prefs.json`. Not in the browser's storage, which is kept per
+  `~/.config/pyx/gui-prefs.json`. Not in the browser's storage, which is kept per
   port, and the server takes a new port each time it starts.
 
 ### Progress from the scripts
@@ -233,7 +233,7 @@ terminal gets none of these lines; the scripts print their outcome as before.
 
 ## Decided
 
-- It runs only when started, from `pi-gui.sh`, in the background; closing the tab leaves jobs
+- It runs only when started, from `pyx`, in the background; closing the tab leaves jobs
   running.
 - One job per project at a time.
 - A browser page (a tab for now), not a desktop toolkit.

@@ -1,4 +1,4 @@
-"""gui-tests.py — tests for pi-gui.sh's parts that need no browser: reading the scripts' help
+"""gui-tests.py — tests for pyx's parts that need no browser: reading the scripts' help
 and #gui hints (lib/gui/scripts.py), and the server's API and jobs (lib/gui/server.py), on a
 server started in a scratch folder. Prints PASS/FAIL lines as run-tests.sh does.
 
@@ -35,7 +35,7 @@ def parsing(work):
     scripts, errors = sl.discover(os.path.join(ROOT, "bin"))
     by = {s["name"]: s for s in scripts}
     check("every script's help and hints read", not errors, "; ".join(errors))
-    check("pi-gui.sh itself is hidden", "pi-gui.sh" not in by and "pi-live-copy.sh" in by)
+    check("pyx itself is hidden", "pyx" not in by and "pi-live-copy.sh" in by)
     lc = by["pi-live-copy.sh"]
     check("order hint: pi-new-session.sh first", scripts[0]["name"] == "pi-new-session.sh",
           [s["name"] for s in scripts])
@@ -132,12 +132,12 @@ def parsing(work):
 def server(work):
     env = dict(os.environ, XDG_RUNTIME_DIR=os.path.join(work, "run"),
                XDG_CACHE_HOME=os.path.join(work, "cache"), XDG_CONFIG_HOME=os.path.join(work, "cfg"),
-               PIS_CONFIG=os.path.join(work, "cfg", "pixinsight-scripts", "config"))
+               PIS_CONFIG=os.path.join(work, "cfg", "pyx", "config"))
     os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700, exist_ok=True)
-    gui = os.path.join(ROOT, "bin", "pi-gui.sh")
+    gui = os.path.join(ROOT, "bin", "pyx")
     r = subprocess.run([gui, "--no-browser"], env=env, capture_output=True, text=True, timeout=30)
     check("starts in the background", r.returncode == 0 and "/?k=" in r.stdout, r.stdout + r.stderr)
-    state_path = os.path.join(env["XDG_RUNTIME_DIR"], "pi-gui.json")
+    state_path = os.path.join(env["XDG_RUNTIME_DIR"], "pyx.json")
     try:
         with open(state_path) as f:
             state = json.load(f)
@@ -175,7 +175,7 @@ def server(work):
         code, d = call("/api/prefs")
         check("remembered values kept by the server", code == 200 and d["prefs"] == {"pi-gui.cwd.pi-wbpp.sh": "/x/M37"}, d)
         check("remembered values in the config folder", os.path.isfile(
-            os.path.join(env["XDG_CONFIG_HOME"], "pixinsight-scripts", "gui-prefs.json")))
+            os.path.join(env["XDG_CONFIG_HOME"], "pyx", "gui-prefs.json")))
         check("prefs need set", call("/api/prefs", {"x": 1})[0] == 400)
         code, d = call("/api/run", {"cmd": "ls /", "cwd": work})
         check("only bin/ scripts run", code == 400 and "not one of the scripts" in d.get("error", ""))
@@ -216,7 +216,7 @@ def server(work):
         res = jobs[-1]["results"]
         check("a failed job shows its error", jobs[-1]["status"] == "failed" and len(res) == 1
               and res[0]["level"] == "bad" and "--nope" in res[0]["text"], jobs[-1])
-        hist = os.path.join(env["XDG_CONFIG_HOME"], "pixinsight-scripts", "gui-history.json")
+        hist = os.path.join(env["XDG_CONFIG_HOME"], "pyx", "gui-history.json")
         check("history kept", os.path.exists(hist) and cmd in open(hist).read())
         code, d = call("/api/browse?path=" + work)
         check("browse", code == 200 and "P1" in d["dirs"])

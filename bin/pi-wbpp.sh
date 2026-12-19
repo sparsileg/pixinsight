@@ -34,7 +34,7 @@
 # analysis/rejected_*.txt (written by pi-reject-subframes.sh), unless --no-reject is given.
 #
 # Once the files are loaded it prints how long the run should take, from a timing model
-# (PI_TIMINGS, default ~/.config/pixinsight-scripts/timings.json; seeded from the repository's
+# (PI_TIMINGS, default ~/.config/pyx/timings.json; seeded from the repository's
 # timings.example.json). After a headless run that succeeds, it learns each step's time from
 # WBPP's log, so the estimates follow your computer and PixInsight version. While it runs,
 # the progress bar follows the estimate.
